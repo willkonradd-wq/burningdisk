@@ -62,6 +62,8 @@ import com.burningdisk.app.data.ScreenFilter
 import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.data.GameSystem
 import com.burningdisk.app.game.SkinChoice
+import com.burningdisk.app.data.UiSounds
+import com.burningdisk.app.ui.components.ProfileAvatar
 import com.burningdisk.app.ui.components.AppBackground
 import com.burningdisk.app.ui.theme.Bd
 import com.burningdisk.app.ui.theme.Palette
@@ -100,6 +102,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
 
+                Section("Profile") {
+                    ProfileEditor(s, store)
+                }
+
                 Section("Display") {
                     Choice("Menu orientation", OrientationMode.entries, s.menuOrientation, { it.label }) { v -> set { it.copy(menuOrientation = v) } }
                     Choice("Game orientation", OrientationMode.entries, s.gameOrientation, { it.label }) { v -> set { it.copy(gameOrientation = v) } }
@@ -114,7 +120,27 @@ fun SettingsScreen(onBack: () -> Unit) {
                         "Saves a quick state when you leave a game and picks up from it next time.",
                         s.resumeWhereLeft,
                     ) { v -> set { it.copy(resumeWhereLeft = v) } }
-                    Toggle("Mute game audio", null, s.muteAudio) { v -> set { it.copy(muteAudio = v) } }
+                }
+
+                Section("Audio") {
+                    Toggle("Game sound", "Turn off to play silently. You can also add a sound button to any game's controls.", !s.muteAudio) { v ->
+                        set { it.copy(muteAudio = !v) }
+                    }
+                    MediaVolume()
+                    Toggle("Low-latency audio", "Less delay between button and sound. Turn off if you hear crackling.", s.lowLatencyAudio) { v ->
+                        set { it.copy(lowLatencyAudio = v) }
+                    }
+                    Toggle("Mute while sped up", "Silence the game at 2× and 3× speed.", s.muteWhenFast) { v -> set { it.copy(muteWhenFast = v) } }
+                    Toggle("Mute when headphones disconnect", "So the game doesn't suddenly play out loud.", s.muteOnUnplug) { v ->
+                        set { it.copy(muteOnUnplug = v) }
+                    }
+                    Toggle("Menu sounds", "Soft clicks when you move around the home screen.", s.menuSounds) { v ->
+                        set { it.copy(menuSounds = v) }
+                        if (v) UiSounds.get(context).play(UiSounds.Sound.CONFIRM)
+                    }
+                    if (s.menuSounds) {
+                        SliderRow("Menu sound volume", s.menuVolume, 0f..1f, "${(s.menuVolume * 100).toInt()}%") { v -> set { it.copy(menuVolume = v) } }
+                    }
                 }
 
                 Section("Touch controls") {
@@ -311,6 +337,52 @@ private fun SkinPicker(selected: SkinChoice, onSelect: (SkinChoice) -> Unit) {
             }
         }
     }
+}
+
+/** Phone media volume (games play on the media stream). */
+@Composable
+private fun MediaVolume() {
+    val context = LocalContext.current
+    val audio = remember { context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
+    val max = remember { audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var level by remember { mutableStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()) }
+    SliderRow("Volume (phone media volume)", level, 0f..max.toFloat(), "${(level / max * 100).toInt()}%") { v ->
+        level = v
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, v.toInt(), 0)
+    }
+}
+
+@Composable
+private fun ProfileEditor(s: AppSettings, store: SettingsStore) {
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    var name by remember { mutableStateOf(s.profileName) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            error = runCatching { store.setProfileImage(uri) }.exceptionOrNull()?.let { it.message ?: "Couldn't use that picture." }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ProfileAvatar(s.profileImage, 64.dp) {
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallButton(if (s.profileImage == null) "Choose picture" else "Change picture", Icons.Filled.Image) {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (s.profileImage != null) SmallButton("Remove", null) { store.clearProfileImage() }
+            }
+            androidx.compose.material3.OutlinedTextField(
+                value = name,
+                onValueChange = { v -> name = v.take(20); store.update { it.copy(profileName = name.trim()) } },
+                label = { Text("Name (shown next to your picture)") },
+                singleLine = true,
+            )
+        }
+    }
+    error?.let { Text(it, color = Bd.Gold, fontSize = 12.sp) }
 }
 
 @Composable

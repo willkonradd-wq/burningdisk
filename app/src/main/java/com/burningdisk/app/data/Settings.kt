@@ -52,6 +52,15 @@ data class AppSettings(
     val fastForwardSpeed: Int = 2,
     val resumeWhereLeft: Boolean = true,
     val muteAudio: Boolean = false,
+    // Audio
+    val lowLatencyAudio: Boolean = true,
+    val muteWhenFast: Boolean = false,
+    val muteOnUnplug: Boolean = true,
+    val menuSounds: Boolean = true,
+    val menuVolume: Float = 0.6f,
+    // Profile
+    val profileImage: String? = null,
+    val profileName: String = "",
     // Touch controls
     val padOpacity: Float = 0.75f,
     val padScale: Float = 1.0f,
@@ -90,7 +99,9 @@ class SettingsStore private constructor(private val context: Context) {
         prefs.edit().putString("json", json.encodeToString(AppSettings.serializer(), next)).apply()
     }
 
-    fun reset() = update { AppSettings(backgroundImage = it.backgroundImage) }
+    fun reset() = update {
+        AppSettings(backgroundImage = it.backgroundImage, profileImage = it.profileImage, profileName = it.profileName)
+    }
 
     /** Copies a picked picture into app storage, scaled down to a sensible size. */
     suspend fun setBackgroundImage(uri: Uri) = withContext(Dispatchers.IO) {
@@ -106,6 +117,28 @@ class SettingsStore private constructor(private val context: Context) {
         bitmap.recycle()
         update { it.copy(backgroundImage = file.absolutePath, background = BackgroundStyle.IMAGE) }
         imageVersion.value++
+    }
+
+    /** Saves a picked picture as the profile picture (square-ish, small). */
+    suspend fun setProfileImage(uri: Uri) = withContext(Dispatchers.IO) {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, opts) }
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / sample > 600) sample *= 2
+        val bitmap = context.contentResolver.openInputStream(uri)!!.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: throw IllegalArgumentException("That file isn't a picture BurningDisk can open.")
+        state.value.profileImage?.let { File(it).delete() }
+        // New name each time so the picture reloads everywhere.
+        val file = File(context.filesDir, "profile_${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        bitmap.recycle()
+        update { it.copy(profileImage = file.absolutePath) }
+    }
+
+    fun clearProfileImage() {
+        state.value.profileImage?.let { File(it).delete() }
+        update { it.copy(profileImage = null) }
     }
 
     fun clearBackgroundImage() {

@@ -22,7 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -69,6 +73,10 @@ interface PadSink {
     /** Current game speed (1, 2 or 3) and the speed button's action. */
     val speed: Int
     fun cycleSpeed()
+
+    /** Whether game sound is off, and the sound button's action. */
+    val muted: Boolean
+    fun toggleAudio()
 }
 
 /** How the pad looks and feels, from Settings. */
@@ -98,6 +106,7 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
     val dpad = PadControl("dpad", "D-pad", Placement(0f, 1f)) { DPad(sink) }
     val startSelect = PadControl("startselect", "Start / Select", Placement(0.5f, 1f)) { StartSelect(sink) }
     val speed = PadControl("speed", "Speed 1× 2× 3×", Placement(0.3f, 0f)) { SpeedButton(sink) }
+    val audio = PadControl("audio", "Sound on/off", Placement(0.7f, 0f)) { AudioButton(sink) }
     fun shoulder(id: String, label: String, x: Float, faces: List<Face>) =
         PadControl(id, label, Placement(x, 0f)) { ShoulderRow(faces, sink) }
     val l1 = Face("L", KeyEvent.KEYCODE_BUTTON_L1)
@@ -107,7 +116,7 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
     }
 
     return when (style) {
-        PadStyle.NES, PadStyle.GB -> listOf(dpad, ab, startSelect, speed)
+        PadStyle.NES, PadStyle.GB -> listOf(dpad, ab, startSelect, speed, audio)
         PadStyle.GBA -> listOf(
             dpad,
             ab,
@@ -115,6 +124,7 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
             shoulder("r", "R button", 1f, listOf(r1)),
             startSelect,
             speed,
+            audio,
         )
         PadStyle.SNES, PadStyle.NDS -> listOf(
             dpad,
@@ -131,6 +141,7 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
             shoulder("r", "R button", 1f, listOf(r1)),
             startSelect,
             speed,
+            audio,
         )
         PadStyle.PSX -> listOf(
             dpad,
@@ -147,6 +158,7 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
             shoulder("r", "R1 / R2", 1f, listOf(Face("R1", KeyEvent.KEYCODE_BUTTON_R1), Face("R2", KeyEvent.KEYCODE_BUTTON_R2))),
             startSelect,
             speed,
+            audio,
         )
         // mupen64plus-next: A = RetroPad B, B = RetroPad Y, Z = L2, C buttons = right stick.
         PadStyle.N64 -> listOf(
@@ -157,6 +169,7 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
             shoulder("r", "R button", 1f, listOf(r1)),
             PadControl("startselect", "Start", Placement(0.5f, 1f)) { StartSelect(sink, showSelect = false) },
             speed,
+            audio,
         )
     }
 }
@@ -292,6 +305,29 @@ private fun PadButton(
         contentAlignment = Alignment.Center,
     ) {
         Text(label, color = skin.textFor(label), fontSize = fontSize.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Turns game sound off and on. */
+@Composable
+private fun AudioButton(sink: PadSink) {
+    val skin = LocalPadSkin.current
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .size(width = 52.dp, height = 34.dp)
+            .clip(shape)
+            .background(if (sink.muted) skin.pressed else skin.fill)
+            .border(1.5.dp, skin.edge, shape)
+            .pointerInput(Unit) { detectTapGestures { sink.toggleAudio() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (sink.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+            contentDescription = if (sink.muted) "Sound off" else "Sound on",
+            tint = skin.text,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

@@ -93,10 +93,13 @@ import androidx.compose.ui.unit.sp
 import com.burningdisk.app.data.Game
 import com.burningdisk.app.data.Library
 import com.burningdisk.app.ui.components.GameArt
+import com.burningdisk.app.ui.components.CartridgeArt
+import com.burningdisk.app.ui.components.ProfileAvatar
 import com.burningdisk.app.ui.components.GlassPanel
 import com.burningdisk.app.ui.components.TagChip
 import com.burningdisk.app.ui.components.AppBackground
 import com.burningdisk.app.data.SettingsStore
+import com.burningdisk.app.data.UiSounds
 import com.burningdisk.app.ui.theme.Bd
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -127,6 +130,13 @@ fun HomeScreen(
     var focused by remember { mutableIntStateOf(if (data.games.isEmpty()) 0 else 1) }
     if (focused > games.size) focused = games.size
     val focusedGame = games.getOrNull(focused - 1)
+    val sounds = remember { UiSounds.get(context) }
+    var firstFocus by remember { mutableStateOf(true) }
+    LaunchedEffect(focused) { if (firstFocus) firstFocus = false else sounds.play(UiSounds.Sound.MOVE) }
+    val play: (Game) -> Unit = { g ->
+        sounds.play(UiSounds.Sound.CONFIRM)
+        onPlay(g)
+    }
     var optionsFor by remember { mutableStateOf<Game?>(null) }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -190,7 +200,7 @@ fun HomeScreen(
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { focused = maxOf(0, focused - 1); true }
                     AndroidKeyEvent.KEYCODE_BUTTON_A, AndroidKeyEvent.KEYCODE_ENTER,
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER -> {
-                        if (focusedGame != null) onPlay(focusedGame) else importGames(); true
+                        if (focusedGame != null) play(focusedGame) else importGames(); true
                     }
                     AndroidKeyEvent.KEYCODE_BUTTON_Y, AndroidKeyEvent.KEYCODE_MENU -> {
                         optionsFor = focusedGame; true
@@ -204,7 +214,7 @@ fun HomeScreen(
                 games = games,
                 pager = pager,
                 topBar = { TopBar(onDiscover, onPatch, onBaseRoms, onSettings, onSaves, showClock = settings.showClock) },
-                onPlay = onPlay,
+                onPlay = play,
                 onOptions = { optionsFor = it },
                 onImport = { importGames() },
                 onPatch = onPatch,
@@ -249,11 +259,11 @@ fun HomeScreen(
                     val isFocused = focused == i + 1
                     Tile(
                         focused = isFocused,
-                        onClick = { if (isFocused) onPlay(game) else focused = i + 1 },
+                        onClick = { if (isFocused) play(game) else focused = i + 1 },
                         title = game.title,
                         subtitle = game.system.fullName,
                     ) { size ->
-                        GameArt(game.title, game.system, game.isHack, Modifier.size(size), focused = isFocused, coverPath = game.coverPath)
+                        CartridgeArt(game, Modifier.size(size), idle = isFocused)
                     }
                 }
             }
@@ -276,7 +286,7 @@ fun HomeScreen(
             ) {
             if (focusedGame != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PillButton("Start", Icons.Filled.PlayArrow, primary = true) { onPlay(focusedGame) }
+                    PillButton("Start", Icons.Filled.PlayArrow, primary = true) { play(focusedGame) }
                     PillButton("Options", Icons.Filled.MoreHoriz) { optionsFor = focusedGame }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -346,10 +356,21 @@ private fun TopBar(
             FunctionIcon(Icons.Filled.Settings, "Settings", onSettings)
         }
         Spacer(Modifier.width(10.dp))
-        Box(
-            Modifier.size(30.dp).clip(CircleShape).background(Bd.Flame),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.Person, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+        // Tap the picture to change it.
+        val context = LocalContext.current
+        val store = remember { SettingsStore.get(context) }
+        val settings by store.state.collectAsState()
+        val scope = rememberCoroutineScope()
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) scope.launch { runCatching { store.setProfileImage(uri) } }
+        }
+        if (settings.profileName.isNotBlank()) {
+            Text(settings.profileName, color = Bd.Text, fontSize = 14.sp, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
+        }
+        ProfileAvatar(settings.profileImage, 34.dp) {
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
         if (showClock) {
             Spacer(Modifier.width(10.dp))
             Text(

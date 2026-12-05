@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.burningdisk.app.data.Game
 import com.burningdisk.app.data.blurb
-import com.burningdisk.app.ui.components.GameArt
+import com.burningdisk.app.ui.components.CartridgeArt
 import com.burningdisk.app.ui.components.TagChip
 import com.burningdisk.app.ui.theme.Bd
 import java.text.DateFormat
@@ -108,7 +108,8 @@ fun PortraitHome(
                 modifier = Modifier.fillMaxWidth(),
             ) { page ->
                 // Cards shrink and fade as they slide away from the centre.
-                val offset = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+                val signed = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                val offset = signed.absoluteValue.coerceIn(0f, 1f)
                 val cardModifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(0.78f)
@@ -127,7 +128,7 @@ fun PortraitHome(
                     }
                 val game = games.getOrNull(page)
                 if (game != null) {
-                    GameCard(game, cardModifier, selected = page == pager.currentPage)
+                    GameCard(game, cardModifier, selected = page == pager.currentPage, tilt = (signed * 38f).coerceIn(-45f, 45f))
                 } else {
                     AddCard(cardModifier)
                 }
@@ -154,30 +155,21 @@ fun PortraitHome(
     }
 }
 
+/** The game as a 3D cartridge that turns as you swipe and sways when selected. */
 @Composable
-private fun GameCard(game: Game, modifier: Modifier, selected: Boolean) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(18.dp))
-            .then(if (selected) Modifier.border(2.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(18.dp)) else Modifier),
-    ) {
-        GameArt(game.title, game.system, game.isHack, Modifier.fillMaxSize(), coverPath = game.coverPath, corner = 18.dp)
-        // Title over a soft fade at the bottom of the card.
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(110.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))),
-        )
-        Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
-            Text(game.system.fullName.uppercase(), color = Color.White.copy(alpha = 0.75f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Text(
-                game.title,
-                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+private fun GameCard(game: Game, modifier: Modifier, selected: Boolean, tilt: Float) {
+    Box(modifier) {
+        // A soft glow under the selected cartridge.
+        if (selected) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(0.7f)
+                    .height(26.dp)
+                    .background(Brush.radialGradient(listOf(Bd.Flame.copy(alpha = 0.45f), Color.Transparent))),
             )
         }
+        CartridgeArt(game, Modifier.fillMaxSize(), tilt = tilt, idle = selected)
     }
 }
 

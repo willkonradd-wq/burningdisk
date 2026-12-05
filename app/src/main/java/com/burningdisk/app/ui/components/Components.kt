@@ -1,5 +1,8 @@
 package com.burningdisk.app.ui.components
 
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -155,4 +158,30 @@ fun GlassPanel(modifier: Modifier = Modifier, content: @Composable BoxScope.() -
             .padding(14.dp),
         content = content,
     )
+}
+
+/** The round profile picture (or a person icon). [onClick] is optional. */
+@Composable
+fun ProfileAvatar(path: String?, size: Dp, onClick: (() -> Unit)? = null) {
+    val image by produceState<ImageBitmap?>(null, path) {
+        value = path?.let { p ->
+            withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(p)?.asImageBitmap() }.getOrNull() }
+        }
+    }
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Bd.Flame)
+            .border(1.5.dp, Color.White.copy(alpha = 0.6f), CircleShape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        val img = image
+        if (img != null) {
+            Image(img, contentDescription = "Profile picture", contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        } else {
+            Icon(Icons.Filled.Person, contentDescription = "Profile", tint = Color.White, modifier = Modifier.size(size * 0.62f))
+        }
+    }
 }

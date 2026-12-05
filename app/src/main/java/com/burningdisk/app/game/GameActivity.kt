@@ -114,6 +114,7 @@ class GameActivity : ComponentActivity() {
     private var menuOpen by mutableStateOf(false)
     private var showPad by mutableStateOf(true)
     private var gameSpeed by mutableStateOf(1)
+    private var gameMuted by mutableStateOf(false)
     private var skinChoice by mutableStateOf(SkinChoice.AUTO)
     private var filter by mutableStateOf(ScreenFilter.AUTO)
 
@@ -137,11 +138,37 @@ class GameActivity : ComponentActivity() {
         override val speed: Int get() = gameSpeed
 
         override fun cycleSpeed() = setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1)
+
+        override val muted: Boolean get() = gameMuted
+
+        override fun toggleAudio() = setMuted(!gameMuted)
     }
 
     private fun setSpeed(value: Int) {
         gameSpeed = value
         retroView.frameSpeed = value
+        applyAudio()
+    }
+
+    private fun setMuted(value: Boolean) {
+        gameMuted = value
+        applyAudio()
+    }
+
+    /** Sound plays unless muted, or sped up with "Mute while sped up" on. */
+    private fun applyAudio() {
+        if (!::retroView.isInitialized) return
+        retroView.audioEnabled = !gameMuted && !(settings.muteWhenFast && gameSpeed > 1)
+    }
+
+    /** Headphones unplugged: mute rather than suddenly play out loud. */
+    private val noisyReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            if (settings.muteOnUnplug && !gameMuted) {
+                setMuted(true)
+                toast("Sound off: headphones disconnected")
+            }
+        }
     }
 
     /** Where the game picture sits before the user moves it. */
@@ -156,6 +183,14 @@ class GameActivity : ComponentActivity() {
         settings.gameOrientation.apply(this)
         filter = settings.filter
         skinChoice = settings.padSkin
+        gameMuted = settings.muteAudio
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            noisyReceiver,
+            android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
 
         val found = intent.getStringExtra(EXTRA_GAME_ID)?.let { library.game(it) }
         if (found == null) {
@@ -181,11 +216,11 @@ class GameActivity : ComponentActivity() {
             shader = shaderFor(filter)
             viewportAlignment = if (portrait) ViewportAlignment.TOP else ViewportAlignment.CENTER
             rumbleEventsEnabled = true
-            preferLowLatencyAudio = true
+            preferLowLatencyAudio = settings.lowLatencyAudio
         }
         retroView = GLRetroView(this, data).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            audioEnabled = !settings.muteAudio
+            audioEnabled = !gameMuted
         }
         lifecycle.addObserver(retroView)
         // Added after the view, so on pause this runs first, while the emulator
@@ -383,6 +418,7 @@ class GameActivity : ComponentActivity() {
                 MenuItem("Save state") { saveState(); menuOpen = false }
                 MenuItem("Load state") { loadState(); menuOpen = false }
                 MenuItem("Speed: ${gameSpeed}×") { setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1) }
+                MenuItem(if (gameMuted) "Sound: off" else "Sound: on") { setMuted(!gameMuted) }
                 MenuItem("Screen filter: ${filter.label}") {
                     filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
                     retroView.shader = shaderFor(filter)
@@ -541,6 +577,11 @@ class GameActivity : ComponentActivity() {
         if (includeResumeState && settings.resumeWhereLeft) {
             runCatching { resumeFile().writeBytes(retroView.serializeState()) }
         }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(noisyReceiver) }
+        super.onDestroy()
     }
 
     override fun onResume() {
