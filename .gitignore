@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+# Emulator cores are downloaded at build time (see .github/workflows/build.yml).
+app/src/main/jniLibs/
+cores/
+build.log
+comment.md
