@@ -1,0 +1,107 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Prebuilt libretro cores from Lemuroid's core repo, pinned for repeatable builds.
+  CORES_REPO: https://github.com/Swordfish90/LemuroidCores
+  CORES_COMMIT: fee2e824525daa22bcf318f96127fe43fa8a15ad
+  CORES: mgba gambatte fceumm snes9x mupen64plus_next_gles3 desmume pcsx_rearmed
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Fetch emulator cores
+        run: |
+          set -e
+          git init -q cores && cd cores
+          git remote add origin "$CORES_REPO"
+          git sparse-checkout set --no-cone $(for c in $CORES; do echo "/lemuroid_core_$c/src/main/jniLibs/arm64-v8a/"; done)
+          git fetch -q --depth 1 --filter=blob:none origin "$CORES_COMMIT"
+          git -c advice.detachedHead=false checkout -q FETCH_HEAD
+          mkdir -p ../app/src/main/jniLibs/arm64-v8a
+          for c in $CORES; do cp lemuroid_core_$c/src/main/jniLibs/arm64-v8a/*.so ../app/src/main/jniLibs/arm64-v8a/; done
+          ls -la ../app/src/main/jniLibs/arm64-v8a
+
+      - name: Test and build
+        run: |
+          set -o pipefail
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease --stacktrace 2>&1 | tee build.log
+
+      - name: Report failure on the pull request
+        if: failure() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch build.log
+          {
+            echo "### ❌ Build #${{ github.run_number }} failed"
+            echo
+            echo '```'
+            grep -E "^e: |error:|FAILED|What went wrong|Could not|Exception|expected" -A4 build.log | head -150
+            echo '```'
+            echo
+            echo '<details><summary>Last 80 log lines</summary>'
+            echo
+            echo '```'
+            tail -80 build.log
+            echo '```'
+            echo '</details>'
+          } > comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file comment.md
+
+      - name: Name the APK
+        run: cp app/build/outputs/apk/release/app-release.apk "BurningDisk-${{ github.run_number }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BurningDisk-${{ github.run_number }}
+          path: BurningDisk-${{ github.run_number }}.apk
+
+      - name: Publish a release you can download on your phone
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="BurningDisk-${{ github.run_number }}.apk"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            TAG="preview-pr${{ github.event.pull_request.number }}-${{ github.run_number }}"
+            TITLE="Preview build #${{ github.run_number }} (PR #${{ github.event.pull_request.number }})"
+            TARGET="${{ github.event.pull_request.head.sha }}"
+            FLAGS="--prerelease"
+          else
+            TAG="build-${{ github.run_number }}"
+            TITLE="BurningDisk build #${{ github.run_number }}"
+            TARGET="${{ github.sha }}"
+            FLAGS="--latest"
+          fi
+          gh release create "$TAG" "$APK" --target "$TARGET" --title "$TITLE" $FLAGS \
+            --notes "Download **$APK** below and open it on your Android phone to install or update. Built from ${TARGET:0:7}."
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            URL=$(gh release view "$TAG" --json url --jq .url)
+            gh pr comment ${{ github.event.pull_request.number }} --body "### ✅ Build #${{ github.run_number }} passed
+          APK ready to install: $URL"
+          fi

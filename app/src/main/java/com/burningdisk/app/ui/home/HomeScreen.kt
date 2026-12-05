@@ -1,0 +1,442 @@
+package com.burningdisk.app.ui.home
+
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.burningdisk.app.data.Game
+import com.burningdisk.app.data.Library
+import com.burningdisk.app.ui.components.GameArt
+import com.burningdisk.app.ui.components.GlassPanel
+import com.burningdisk.app.ui.components.TagChip
+import com.burningdisk.app.ui.components.WaveBackground
+import com.burningdisk.app.ui.theme.Bd
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun HomeScreen(
+    onPlay: (Game) -> Unit,
+    onDiscover: () -> Unit,
+    onPatch: () -> Unit,
+    onBaseRoms: () -> Unit,
+) {
+    val context = LocalContext.current
+    val library = remember { Library.get(context) }
+    val data by library.data.collectAsState()
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    val games = remember(data.games) {
+        data.games.sortedWith(compareByDescending<Game> { it.lastPlayedAt }.thenByDescending { it.addedAt })
+    }
+    // Index 0 is the "Add games" tile; games start at 1.
+    var focused by remember { mutableIntStateOf(if (data.games.isEmpty()) 0 else 1) }
+    if (focused > games.size) focused = games.size
+    val focusedGame = games.getOrNull(focused - 1)
+    var optionsFor by remember { mutableStateOf<Game?>(null) }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = runCatching { library.importGames(uris) }
+            val r = result.getOrNull()
+            val msg = when {
+                r == null -> "Import failed: ${result.exceptionOrNull()?.message}"
+                r.added.isEmpty() -> "No playable games found. Supported: GB, GBC, GBA, NES, SNES, N64, DS, PS1."
+                r.skipped.isNotEmpty() -> "Added ${r.added.size} game(s). Skipped ${r.skipped.size} unsupported file(s)."
+                else -> "Added ${r.added.size} game(s)."
+            }
+            if (r != null && r.added.isNotEmpty()) focused = 1
+            snackbar.showSnackbar(msg)
+        }
+    }
+    fun importGames() = importer.launch(arrayOf("*/*"))
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(focused) { listState.animateScrollToItem(maxOf(0, focused - 1)) }
+
+    val keyFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
+
+    val tint by animateColorAsState(
+        focusedGame?.system?.accent?.let { com.burningdisk.app.ui.components.lerpColor(Bd.Ember, it, 0.35f) } ?: Bd.Ember,
+        tween(600),
+        label = "tint",
+    )
+
+    WaveBackground(
+        tint = tint,
+        modifier = Modifier
+            .focusRequester(keyFocus)
+            .focusable()
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (e.key.nativeKeyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { focused = minOf(games.size, focused + 1); true }
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { focused = maxOf(0, focused - 1); true }
+                    AndroidKeyEvent.KEYCODE_BUTTON_A, AndroidKeyEvent.KEYCODE_ENTER,
+                    AndroidKeyEvent.KEYCODE_DPAD_CENTER -> {
+                        if (focusedGame != null) onPlay(focusedGame) else importGames(); true
+                    }
+                    AndroidKeyEvent.KEYCODE_BUTTON_Y, AndroidKeyEvent.KEYCODE_MENU -> {
+                        optionsFor = focusedGame; true
+                    }
+                    else -> false
+                }
+            },
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 28.dp, vertical = 14.dp),
+        ) {
+            TopBar(onDiscover = onDiscover, onPatch = onPatch, onBaseRoms = onBaseRoms)
+            Spacer(Modifier.height(18.dp))
+
+            // ------------------------------------------------ the tile row
+            LazyRow(
+                state = listState,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top,
+                contentPadding = PaddingValues(end = 200.dp),
+                modifier = Modifier.fillMaxWidth().height(150.dp),
+            ) {
+                item(key = "add") {
+                    Tile(
+                        focused = focused == 0,
+                        onClick = { if (focused == 0) importGames() else focused = 0 },
+                        title = "Add games",
+                        subtitle = "Import ROMs",
+                    ) { size ->
+                        Box(
+                            Modifier.size(size).clip(RoundedCornerShape(6.dp))
+                                .background(Bd.Glass)
+                                .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(6.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(size / 2.5f))
+                        }
+                    }
+                }
+                itemsIndexed(games, key = { _, g -> g.id }) { i, game ->
+                    val isFocused = focused == i + 1
+                    Tile(
+                        focused = isFocused,
+                        onClick = { if (isFocused) onPlay(game) else focused = i + 1 },
+                        title = game.title,
+                        subtitle = game.system.fullName,
+                    ) { size ->
+                        GameArt(game.title, game.system, game.isHack, Modifier.size(size), focused = isFocused)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // ------------------------------------------------ actions + info
+            if (focusedGame != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PillButton("Start", Icons.Filled.PlayArrow, primary = true) { onPlay(focusedGame) }
+                    PillButton("Options", Icons.Filled.MoreHoriz) { optionsFor = focusedGame }
+                }
+                Spacer(Modifier.height(12.dp))
+                InfoCards(focusedGame)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton("Import games", Icons.Filled.Add, primary = true) { importGames() }
+                    PillButton("Patch a hack", Icons.Filled.AutoFixHigh) { onPatch() }
+                    PillButton("Browse hacks", Icons.Filled.Explore) { onDiscover() }
+                }
+                Spacer(Modifier.height(12.dp))
+                GlassPanel(Modifier.widthIn(max = 520.dp)) {
+                    Text(
+                        if (games.isEmpty())
+                            "Welcome to BurningDisk. Import your own ROMs, or add a clean base ROM and patch a hack onto it. " +
+                                "Plays GB, GBC, GBA, NES, SNES, N64, DS and PS1."
+                        else "Import more games: pick one or several files. For PS1 discs, select the .cue together with its .bin files.",
+                        color = Bd.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+    }
+
+    optionsFor?.let { game ->
+        GameOptionsDialog(
+            game = game,
+            onDismiss = { optionsFor = null },
+            onSave = { updated -> scope.launch { library.updateGame(updated) }; optionsFor = null },
+            onDelete = { scope.launch { library.deleteGame(game.id) }; optionsFor = null },
+        )
+    }
+}
+
+@Composable
+private fun TopBar(onDiscover: () -> Unit, onPatch: () -> Unit, onBaseRoms: () -> Unit) {
+    var now by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) { while (true) { now = LocalTime.now(); delay(15_000) } }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FunctionIcon(Icons.Filled.Explore, "Discover", onDiscover)
+            FunctionIcon(Icons.Filled.AutoFixHigh, "Patch", onPatch)
+            FunctionIcon(Icons.Filled.Inventory2, "Base ROMs", onBaseRoms)
+        }
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier.size(30.dp).clip(CircleShape).background(Bd.Flame),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.Person, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            now.format(DateTimeFormatter.ofPattern("h:mm a")),
+            color = Bd.Text,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Light,
+        )
+    }
+}
+
+@Composable
+private fun FunctionIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .background(Bd.Glass)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = Color.White, fontSize = 13.sp)
+    }
+}
+
+/** A PS4-style tile: small when idle, larger with its title alongside when focused. */
+@Composable
+private fun Tile(
+    focused: Boolean,
+    onClick: () -> Unit,
+    title: String,
+    subtitle: String,
+    art: @Composable (androidx.compose.ui.unit.Dp) -> Unit,
+) {
+    val size by animateDpAsState(if (focused) 140.dp else 92.dp, tween(220), label = "tile")
+    Row(
+        Modifier.clickable(interactionSource = null, indication = null, onClick = onClick),
+        verticalAlignment = Alignment.Top,
+    ) {
+        art(size)
+        AnimatedVisibility(visible = focused, enter = fadeIn(tween(250)), exit = fadeOut(tween(120))) {
+            Column(Modifier.padding(start = 14.dp, top = 4.dp).widthIn(max = 260.dp)) {
+                Text(
+                    title,
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Light,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(subtitle, color = Bd.Muted, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PillButton(label: String, icon: ImageVector, primary: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .background(if (primary) Color.White else Bd.Glass)
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val c = if (primary) Bd.Ember else Color.White
+        Icon(icon, null, tint = c, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = c, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun InfoCards(game: Game) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        GlassPanel(Modifier.weight(1f)) {
+            Column {
+                Text("ABOUT", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
+                Spacer(Modifier.height(6.dp))
+                Text(game.system.fullName, color = Color.White, fontSize = 14.sp)
+                if (game.isHack) {
+                    Text("ROM hack of ${game.baseGame ?: "unknown base"}", color = Bd.Muted, fontSize = 12.sp)
+                }
+            }
+        }
+        GlassPanel(Modifier.weight(1.3f)) {
+            Column {
+                Text("TAGS", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
+                Spacer(Modifier.height(6.dp))
+                val tags = buildList {
+                    if (game.isHack) add("ROM hack")
+                    addAll(game.tags)
+                }
+                if (tags.isEmpty()) {
+                    Text("No tags yet. Add some in Options.", color = Bd.Muted, fontSize = 12.sp)
+                } else {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) { tags.forEach { TagChip(it, strong = it == "ROM hack") } }
+                }
+            }
+        }
+        GlassPanel(Modifier.weight(1f)) {
+            Column {
+                Text("ACTIVITY", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
+                Spacer(Modifier.height(6.dp))
+                Text(formatPlayTime(game.playSeconds), color = Color.White, fontSize = 14.sp)
+                Text(
+                    if (game.lastPlayedAt == 0L) "Never played" else "Last played ${relative(game.lastPlayedAt)}",
+                    color = Bd.Muted,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameOptionsDialog(game: Game, onDismiss: () -> Unit, onSave: (Game) -> Unit, onDelete: () -> Unit) {
+    var title by remember { mutableStateOf(game.title) }
+    var tags by remember { mutableStateOf(game.tags.joinToString(", ")) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (confirmDelete) "Delete ${game.title}?" else "Game options") },
+        text = {
+            if (confirmDelete) {
+                Text("This removes the game, its save file and save state from BurningDisk.")
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
+                    OutlinedTextField(tags, { tags = it }, label = { Text("Tags (comma separated)") })
+                }
+            }
+        },
+        confirmButton = {
+            if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete", color = Bd.Flame) }
+            else TextButton(onClick = {
+                onSave(
+                    game.copy(
+                        title = title.trim().ifEmpty { game.title },
+                        tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                    ),
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            if (confirmDelete) TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            else TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = Bd.Flame) }
+        },
+    )
+}
+
+private fun formatPlayTime(seconds: Long): String = when {
+    seconds < 60 -> "Under a minute played"
+    seconds < 3600 -> "${seconds / 60} min played"
+    else -> "%.1f h played".format(seconds / 3600.0)
+}
+
+private fun relative(ts: Long): String {
+    val mins = (System.currentTimeMillis() - ts) / 60_000
+    return when {
+        mins < 1 -> "just now"
+        mins < 60 -> "$mins min ago"
+        mins < 60 * 24 -> "${mins / 60} h ago"
+        else -> "${mins / (60 * 24)} days ago"
+    }
+}

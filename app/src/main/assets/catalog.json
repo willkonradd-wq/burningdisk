@@ -1,0 +1,123 @@
+[
+  {
+    "id": "unbound",
+    "name": "Pokémon Unbound",
+    "franchise": "Pokémon",
+    "system": "GBA",
+    "baseGame": "Pokémon FireRed (USA) v1.0",
+    "author": "Skeli",
+    "status": "Complete",
+    "summary": "A full new adventure in the Borrius region with a long story, side quests and adjustable difficulty. One of the biggest FireRed hacks ever made.",
+    "tags": ["New region", "Mega Evolution", "Physical/Special split", "Difficulty modes", "Many generations"]
+  },
+  {
+    "id": "radical-red",
+    "name": "Pokémon Radical Red",
+    "franchise": "Pokémon",
+    "system": "GBA",
+    "baseGame": "Pokémon FireRed (USA) v1.0",
+    "author": "soupercell",
+    "status": "Updated regularly",
+    "summary": "Kanto rebuilt as a hard, competitive-style challenge with modern battle mechanics and quality-of-life features.",
+    "tags": ["Hard mode", "Modern mechanics", "Kanto", "Quality of life"]
+  },
+  {
+    "id": "gaia",
+    "name": "Pokémon Gaia",
+    "franchise": "Pokémon",
+    "system": "GBA",
+    "baseGame": "Pokémon FireRed (USA) v1.0",
+    "author": "Spherical Ice",
+    "status": "Complete",
+    "summary": "A polished story hack with a brand-new region, new characters and updated mechanics.",
+    "tags": ["New region", "Story", "Physical/Special split"]
+  },
+  {
+    "id": "emerald-rogue",
+    "name": "Pokémon Emerald Rogue",
+    "franchise": "Pokémon",
+    "system": "GBA",
+    "baseGame": "Pokémon Emerald (USA)",
+    "author": "Pokabbie",
+    "status": "Updated regularly",
+    "summary": "Turns Emerald into a roguelike: every run is a fresh route through Hoenn with random encounters and rewards.",
+    "tags": ["Roguelike", "Replayable", "Hoenn"]
+  },
+  {
+    "id": "inclement-emerald",
+    "name": "Pokémon Inclement Emerald",
+    "franchise": "Pokémon",
+    "system": "GBA",
+    "baseGame": "Pokémon Emerald (USA)",
+    "author": "BLAx501!",
+    "status": "Complete",
+    "summary": "A tougher take on Emerald with smarter trainers, wider Pokémon availability and modern features.",
+    "tags": ["Hard mode", "Hoenn", "Modern mechanics"]
+  },
+  {
+    "id": "crystal-clear",
+    "name": "Pokémon Crystal Clear",
+    "franchise": "Pokémon",
+    "system": "GBC",
+    "baseGame": "Pokémon Crystal (USA) v1.0",
+    "author": "ShockSlayer",
+    "status": "Complete",
+    "summary": "An open-world Crystal: pick any starter, travel Johto and Kanto in any order, and the game scales with you.",
+    "tags": ["Open world", "Any starter", "Johto", "Kanto"]
+  },
+  {
+    "id": "renegade-platinum",
+    "name": "Pokémon Renegade Platinum",
+    "franchise": "Pokémon",
+    "system": "NDS",
+    "baseGame": "Pokémon Platinum (USA)",
+    "author": "Drayano",
+    "status": "Complete",
+    "summary": "A harder, rebalanced Platinum with all 493 Pokémon obtainable. Distributed as an xdelta patch, which BurningDisk will support in a later build.",
+    "tags": ["Hard mode", "Rebalanced", "Sinnoh", "xdelta"]
+  },
+  {
+    "id": "parallel-worlds",
+    "name": "Zelda: Parallel Worlds",
+    "franchise": "Zelda",
+    "system": "SNES",
+    "baseGame": "Zelda: A Link to the Past (USA)",
+    "author": "Parallel Worlds team",
+    "status": "Complete",
+    "summary": "A complete, very difficult new quest built on A Link to the Past, with a new overworld and dungeons.",
+    "tags": ["New quest", "Hard mode", "New dungeons"]
+  },
+  {
+    "id": "alttp-rando",
+    "name": "A Link to the Past Randomizer",
+    "franchise": "Zelda",
+    "system": "SNES",
+    "baseGame": "Zelda: A Link to the Past (USA)",
+    "author": "ALttPR community",
+    "status": "Randomizer",
+    "summary": "Shuffles items across Hyrule so every run is a new puzzle. Seeds are generated on the randomizer's website as a BPS patch.",
+    "tags": ["Randomizer", "Replayable", "Speedrun"]
+  },
+  {
+    "id": "oot-rando",
+    "name": "Ocarina of Time Randomizer",
+    "franchise": "Zelda",
+    "system": "N64",
+    "baseGame": "Zelda: Ocarina of Time (USA) v1.0",
+    "author": "OoTR community",
+    "status": "Randomizer",
+    "summary": "Randomises item locations in Ocarina of Time for endless replays. Generate a seed on the randomizer's website.",
+    "tags": ["Randomizer", "Replayable", "3D"]
+  },
+  {
+    "id": "minish-rando",
+    "name": "Minish Cap Randomizer",
+    "franchise": "Zelda",
+    "system": "GBA",
+    "baseGame": "Zelda: The Minish Cap (USA)",
+    "author": "Minish Cap randomizer team",
+    "status": "Randomizer",
+    "summary": "Shuffles items and progression in The Minish Cap for a fresh run each time.",
+    "tags": ["Randomizer", "Replayable"]
+  }
+]

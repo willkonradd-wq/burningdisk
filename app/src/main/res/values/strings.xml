@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BurningDisk</string>
+    <color name="bd_background">#FF12060A</color>
+    <color name="bd_icon_bg">#FFB3121C</color>
+</resources>

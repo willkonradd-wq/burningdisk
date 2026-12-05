@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A disc with a flame cut-out. 108dp canvas, art inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,25 A29,29 0 1,1 53.99,25 Z M54,48 A6,6 0 1,0 54.01,48 Z" />
+    <path
+        android:fillColor="#FFB3121C"
+        android:pathData="M54,30 C60,38 66,42 66,52 C66,60 60,66 54,66 C48,66 42,60 42,52 C42,46 46,43 48,38 C49,44 52,46 54,44 C52,40 52,35 54,30 Z" />
+    <path
+        android:fillColor="#FFFFC247"
+        android:pathData="M54,47 C57,51 60,53 60,57 C60,61 57,63 54,63 C51,63 48,61 48,57 C48,54 50,53 51,50 C52,53 53,53 54,52 Z" />
+</vector>

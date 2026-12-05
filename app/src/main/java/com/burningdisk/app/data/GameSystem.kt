@@ -1,0 +1,88 @@
+package com.burningdisk.app.data
+
+import androidx.compose.ui.graphics.Color
+
+/** Core option passed to a libretro core at startup. */
+data class CoreOption(val key: String, val value: String)
+
+enum class PadStyle { NES, SNES, GB, GBA, N64, NDS, PSX }
+
+/**
+ * Every console BurningDisk can run, the libretro core that runs it and how
+ * its touch pad looks. Core configs follow Lemuroid's proven defaults.
+ */
+enum class GameSystem(
+    val shortName: String,
+    val fullName: String,
+    val coreLibrary: String,
+    val extensions: List<String>,
+    val accent: Color,
+    val pad: PadStyle,
+    val options: List<CoreOption> = emptyList(),
+    /** Extra files that may sit next to the main one (e.g. .bin tracks for a .cue). */
+    val companionExtensions: List<String> = emptyList(),
+) {
+    NES(
+        "NES", "Nintendo Entertainment System", "libfceumm_libretro_android.so",
+        listOf("nes"), Color(0xFFD62828), PadStyle.NES,
+    ),
+    SNES(
+        "SNES", "Super Nintendo", "libsnes9x_libretro_android.so",
+        listOf("sfc", "smc"), Color(0xFF6C4AB6), PadStyle.SNES,
+    ),
+    GB(
+        "GB", "Game Boy", "libgambatte_libretro_android.so",
+        listOf("gb"), Color(0xFF7A9E3E), PadStyle.GB,
+        options = listOf(
+            CoreOption("gambatte_gb_colorization", "internal"),
+            CoreOption("gambatte_gb_internal_palette", "GB - Pocket"),
+        ),
+    ),
+    GBC(
+        "GBC", "Game Boy Color", "libgambatte_libretro_android.so",
+        listOf("gbc"), Color(0xFF2A9D8F), PadStyle.GB,
+        options = listOf(CoreOption("gambatte_gbc_color_correction", "disabled")),
+    ),
+    GBA(
+        "GBA", "Game Boy Advance", "libmgba_libretro_android.so",
+        listOf("gba"), Color(0xFF4361EE), PadStyle.GBA,
+    ),
+    N64(
+        "N64", "Nintendo 64", "libmupen64plus_next_gles3_libretro_android.so",
+        listOf("n64", "z64", "v64"), Color(0xFF2B9348), PadStyle.N64,
+        options = listOf(
+            CoreOption("mupen64plus-43screensize", "320x240"),
+            CoreOption("mupen64plus-FrameDuping", "True"),
+        ),
+    ),
+    NDS(
+        "DS", "Nintendo DS", "libdesmume_libretro_android.so",
+        listOf("nds"), Color(0xFF8D99AE), PadStyle.NDS,
+        options = listOf(
+            CoreOption("desmume_pointer_type", "touch"),
+            CoreOption("desmume_frameskip", "1"),
+            // Side-by-side screens suit a landscape phone.
+            CoreOption("desmume_screens_layout", "left/right"),
+        ),
+    ),
+    PSX(
+        "PS1", "PlayStation", "libpcsx_rearmed_libretro_android.so",
+        listOf("chd", "pbp", "cue", "iso", "m3u"), Color(0xFF9D0208), PadStyle.PSX,
+        options = listOf(CoreOption("pcsx_rearmed_drc", "disabled")),
+        companionExtensions = listOf("bin", "img", "sub", "ccd"),
+    );
+
+    companion object {
+        fun forExtension(ext: String): GameSystem? {
+            val e = ext.lowercase()
+            return entries.firstOrNull { e in it.extensions }
+        }
+
+        fun isCompanion(ext: String): Boolean =
+            entries.any { ext.lowercase() in it.companionExtensions }
+
+        /** Every extension the import picker should accept. */
+        val allExtensions: List<String> =
+            entries.flatMap { it.extensions + it.companionExtensions }.distinct()
+    }
+}
