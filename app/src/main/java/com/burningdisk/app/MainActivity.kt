@@ -17,6 +17,7 @@ import com.burningdisk.app.data.PendingPatch
 import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.game.GameActivity
 import com.burningdisk.app.ui.settings.SettingsScreen
+import com.burningdisk.app.ui.saves.SavesScreen
 import com.burningdisk.app.ui.discover.DiscoverScreen
 import com.burningdisk.app.ui.home.HomeScreen
 import com.burningdisk.app.ui.patch.PatchScreen
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
                                 PendingPatch.set(uri)
                                 nav.navigate("patch")
                             },
+                            onSaves = { nav.navigate("saves") },
                         )
                     }
                     composable("discover") {
@@ -71,6 +73,7 @@ class MainActivity : ComponentActivity() {
                     }
                     composable("bases") { BaseRomScreen(onBack = { nav.popBackStack() }) }
                     composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
+                    composable("saves") { SavesScreen(onBack = { nav.popBackStack() }) }
                 }
             }
         }

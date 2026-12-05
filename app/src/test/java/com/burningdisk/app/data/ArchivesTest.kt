@@ -51,6 +51,14 @@ class ArchivesTest {
     }
 
     @Test
+    fun dsvFooterIsStrippedForExport() {
+        val raw = ByteArray(512) { (it % 251).toByte() }
+        val footer = "|<--Snip above here to create a raw sav by excluding this DeSmuME savedata footer:\u0000\u0001rest".toByteArray()
+        assertArrayEquals(raw, SaveManager.stripDsvFooter(raw + footer))
+        assertArrayEquals(raw, SaveManager.stripDsvFooter(raw))
+    }
+
+    @Test
     fun sniffsConsolesFromHeaders() {
         fun rom(size: Int, fill: (ByteArray) -> Unit) = File(dir, "x${System.nanoTime()}.bin").apply {
             writeBytes(ByteArray(size).also(fill))

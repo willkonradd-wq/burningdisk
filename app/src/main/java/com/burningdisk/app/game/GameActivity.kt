@@ -13,6 +13,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
+import com.burningdisk.app.data.Placement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,6 +100,7 @@ class GameActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_GAME_ID = "game_id"
+        private const val SCREEN_ID = "screen"
     }
 
     private lateinit var library: Library
@@ -104,7 +113,8 @@ class GameActivity : ComponentActivity() {
 
     private var menuOpen by mutableStateOf(false)
     private var showPad by mutableStateOf(true)
-    private var fastForward by mutableStateOf(false)
+    private var gameSpeed by mutableStateOf(1)
+    private var skinChoice by mutableStateOf(SkinChoice.AUTO)
     private var filter by mutableStateOf(ScreenFilter.AUTO)
 
     // Touch-control layout: the one in use, and a working copy while editing.
@@ -123,7 +133,19 @@ class GameActivity : ComponentActivity() {
         override fun motion(source: Int, x: Float, y: Float) {
             retroView.sendMotionEvent(source, x, y)
         }
+
+        override val speed: Int get() = gameSpeed
+
+        override fun cycleSpeed() = setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1)
     }
+
+    private fun setSpeed(value: Int) {
+        gameSpeed = value
+        retroView.frameSpeed = value
+    }
+
+    /** Where the game picture sits before the user moves it. */
+    private fun defaultScreen(portrait: Boolean) = if (portrait) Placement(0.5f, 0f) else Placement(0.5f, 0.5f)
 
     private fun isPortrait() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
@@ -133,6 +155,7 @@ class GameActivity : ComponentActivity() {
         settings = SettingsStore.get(this).state.value
         settings.gameOrientation.apply(this)
         filter = settings.filter
+        skinChoice = settings.padSkin
 
         val found = intent.getStringExtra(EXTRA_GAME_ID)?.let { library.game(it) }
         if (found == null) {
@@ -218,15 +241,60 @@ class GameActivity : ComponentActivity() {
         val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
         LaunchedEffect(portrait) { onOrientationChanged(portrait) }
 
-        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-            // Portrait: game on top at its own shape, controls in the space below.
+        val skin = skinChoice.resolve(game.system)
+        val layout = if (editing) draft else padLayout
+        BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(skin.backdrop))) {
+            // Portrait: game on top, controls in the space below. The user can
+            // shrink and move the picture (handy for one-handed play).
             val gameHeight = if (portrait) min(maxWidth / game.system.aspect(true), maxHeight * 0.62f) else maxHeight
-            val gameModifier = if (portrait) {
-                Modifier.fillMaxWidth().height(gameHeight).align(Alignment.TopCenter).padding(top = 8.dp)
-            } else {
-                Modifier.fillMaxSize()
+            val screen = layout["screen"] ?: defaultScreen(portrait)
+            val aspect = game.system.aspect(portrait)
+            val boxW = maxWidth * screen.scale
+            val boxH = gameHeight * screen.scale
+            val fitW = if (boxW / boxH > aspect) boxH * aspect else boxW
+            val fitH = if (boxW / boxH > aspect) boxH else boxW / aspect
+            val screenModifier = Modifier
+                .align(BiasAlignment(screen.x * 2 - 1, screen.y * 2 - 1))
+                .size(fitW, fitH)
+            AndroidView(factory = { retroView }, modifier = screenModifier)
+
+            if (editing) {
+                val density = LocalDensity.current
+                val freeW = with(density) { (maxWidth - fitW).toPx() }.coerceAtLeast(1f)
+                val freeH = with(density) { (maxHeight - fitH).toPx() }.coerceAtLeast(1f)
+                val current by rememberUpdatedState(screen)
+                val free by rememberUpdatedState(freeW to freeH)
+                val selected = selectedControl == SCREEN_ID
+                Box(
+                    screenModifier
+                        .background(if (selected) Bd.Flame.copy(alpha = 0.18f) else Color.Transparent)
+                        .border(if (selected) 3.dp else 1.5.dp, if (selected) Bd.Flame else Color.White.copy(alpha = 0.7f))
+                        .pointerInput(Unit) { detectTapGestures { selectedControl = SCREEN_ID } }
+                        .pointerInput(Unit) {
+                            detectDragGestures(onDragStart = { selectedControl = SCREEN_ID }) { change, drag ->
+                                change.consume()
+                                val p = current
+                                draft = draft + (
+                                    SCREEN_ID to p.copy(
+                                        x = (p.x + drag.x / free.first).coerceIn(0f, 1f),
+                                        y = (p.y + drag.y / free.second).coerceIn(0f, 1f),
+                                    )
+                                )
+                            }
+                        },
+                ) {
+                    Text(
+                        "Game screen",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
-            AndroidView(factory = { retroView }, modifier = gameModifier)
 
             if ((showPad && !menuOpen) || editing) {
                 val padModifier = if (portrait) {
@@ -238,12 +306,13 @@ class GameActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalDensity provides Density(d.density * settings.padScale, d.fontScale),
                     LocalPadLook provides PadLook(settings.padOpacity, settings.haptics),
+                    LocalPadSkin provides skin,
                 ) {
                     TouchPad(
                         game.system.pad,
                         sink,
                         padModifier,
-                        layout = if (editing) draft else padLayout,
+                        layout = layout,
                         editor = if (editing) PadEditor(
                             selected = selectedControl,
                             onSelect = { selectedControl = it },
@@ -313,10 +382,7 @@ class GameActivity : ComponentActivity() {
                 MenuItem("Resume") { menuOpen = false }
                 MenuItem("Save state") { saveState(); menuOpen = false }
                 MenuItem("Load state") { loadState(); menuOpen = false }
-                MenuItem(if (fastForward) "Fast-forward: ${settings.fastForwardSpeed}× on" else "Fast-forward: off") {
-                    fastForward = !fastForward
-                    retroView.frameSpeed = if (fastForward) settings.fastForwardSpeed else 1
-                }
+                MenuItem("Speed: ${gameSpeed}×") { setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1) }
                 MenuItem("Screen filter: ${filter.label}") {
                     filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
                     retroView.shader = shaderFor(filter)
@@ -339,7 +405,8 @@ class GameActivity : ComponentActivity() {
     @Composable
     private fun EditorBar(portrait: Boolean, modifier: Modifier) {
         val id = selectedControl
-        val current = id?.let { draft[it] ?: controlInfo[it]?.default }
+        val isScreen = id == SCREEN_ID
+        val current = id?.let { draft[it] ?: if (isScreen) defaultScreen(portrait) else controlInfo[it]?.default }
         Column(
             modifier
                 .padding(top = 8.dp)
@@ -354,20 +421,22 @@ class GameActivity : ComponentActivity() {
                 color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             )
             if (id == null || current == null) {
-                Text("Drag any control to move it. Tap one to resize or hide it.", color = Bd.Muted, fontSize = 12.sp)
+                Text("Drag the game screen or any control to move it. Tap one to resize it.", color = Bd.Muted, fontSize = 12.sp)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(controlInfo[id]?.label ?: id, color = Bd.Flame, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(if (isScreen) "Game screen" else controlInfo[id]?.label ?: id, color = Bd.Flame, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     Text("Size ${(current.scale * 100).toInt()}%", color = Bd.Muted, fontSize = 12.sp)
                 }
                 Slider(
                     value = current.scale,
                     onValueChange = { v -> draft = draft + (id to current.copy(scale = v)) },
-                    valueRange = 0.6f..1.8f,
+                    valueRange = if (isScreen) 0.4f..1f else 0.6f..1.8f,
                     colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Bd.Flame, inactiveTrackColor = Bd.Glass),
                 )
-                EditorChip(if (current.hidden) "Show this control" else "Hide this control") {
-                    draft = draft + (id to current.copy(hidden = !current.hidden))
+                if (!isScreen) {
+                    EditorChip(if (current.hidden) "Show this control" else "Hide this control") {
+                        draft = draft + (id to current.copy(hidden = !current.hidden))
+                    }
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -382,6 +451,11 @@ class GameActivity : ComponentActivity() {
                     padLayout = draft
                     editing = false
                     toast("Layout saved for every ${game.system.shortName} game")
+                }
+                EditorChip("Skin: ${skinChoice.label}") {
+                    val next = SkinChoice.entries[(skinChoice.ordinal + 1) % SkinChoice.entries.size]
+                    skinChoice = next
+                    SettingsStore.get(this@GameActivity).update { it.copy(padSkin = next) }
                 }
                 EditorChip("Reset") { draft = emptyMap(); selectedControl = null }
                 EditorChip("Cancel") { editing = false }

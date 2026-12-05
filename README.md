@@ -23,7 +23,9 @@ The cores are prebuilt libretro cores from [LemuroidCores](https://github.com/Sw
 - **Patcher:** applies IPS, UPS, BPS and xdelta patches to your own base ROMs. BPS and UPS patches are matched to the right base automatically by checksum, SNES copier headers are handled, and xdelta (used by most DS hacks) streams from disk so big DS games patch without running out of memory.
 - **Base ROM vault:** keeps clean copies of games you own and labels common hack bases.
 - **Player:** touch controls for each system, Bluetooth controller support, save states, autosaved in-game saves, fast-forward, and a portrait mode with the game on top and controls below.
-- **Control layouts:** move, resize or hide any touch control from the pause menu. Layouts are saved per orientation, for one game or for every game on that console.
+- **Control layouts:** move, resize or hide any touch control, and shrink or move the game picture for one-handed play, from the pause menu. Layouts are saved per orientation, for one game or for every game on that console. A placeable speed button switches 1×/2×/3×.
+- **Controller skins:** Glass, Burning, Pocket, Indigo, Super, Fami, Station and Neon, or match each console automatically. The skin fills the space around the game.
+- **Saves:** import saves from other emulators (including DS .sav/.dsv), export them as .sav, delete them, and back up or restore every save as one .zip.
 - **Settings:** menu and game orientation, screen filters (sharp, smooth, LCD, CRT), resume where you left off, fast-forward speed, mute, touch-control opacity, size and vibration.
 - **Backgrounds:** six colour themes, waves, embers, gradient or your own picture (with dim and blur), animation speed, and tinting by the selected game.
 

@@ -65,13 +65,11 @@ import kotlin.math.roundToInt
 interface PadSink {
     fun key(keyCode: Int, pressed: Boolean)
     fun motion(source: Int, x: Float, y: Float)
-}
 
-// Base colours; the whole pad is faded by the user's opacity setting.
-private val Fill = Color.White.copy(alpha = 0.22f)
-private val FillPressed = Color.White.copy(alpha = 0.58f)
-private val Edge = Color.White.copy(alpha = 0.48f)
-private val Label = Color.White
+    /** Current game speed (1, 2 or 3) and the speed button's action. */
+    val speed: Int
+    fun cycleSpeed()
+}
 
 /** How the pad looks and feels, from Settings. */
 data class PadLook(val opacity: Float = 0.75f, val haptics: Boolean = true)
@@ -99,6 +97,7 @@ class PadEditor(
 fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
     val dpad = PadControl("dpad", "D-pad", Placement(0f, 1f)) { DPad(sink) }
     val startSelect = PadControl("startselect", "Start / Select", Placement(0.5f, 1f)) { StartSelect(sink) }
+    val speed = PadControl("speed", "Speed 1× 2× 3×", Placement(0.3f, 0f)) { SpeedButton(sink) }
     fun shoulder(id: String, label: String, x: Float, faces: List<Face>) =
         PadControl(id, label, Placement(x, 0f)) { ShoulderRow(faces, sink) }
     val l1 = Face("L", KeyEvent.KEYCODE_BUTTON_L1)
@@ -108,13 +107,14 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
     }
 
     return when (style) {
-        PadStyle.NES, PadStyle.GB -> listOf(dpad, ab, startSelect)
+        PadStyle.NES, PadStyle.GB -> listOf(dpad, ab, startSelect, speed)
         PadStyle.GBA -> listOf(
             dpad,
             ab,
             shoulder("l", "L button", 0f, listOf(l1)),
             shoulder("r", "R button", 1f, listOf(r1)),
             startSelect,
+            speed,
         )
         PadStyle.SNES, PadStyle.NDS -> listOf(
             dpad,
@@ -130,6 +130,7 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
             shoulder("l", "L button", 0f, listOf(l1)),
             shoulder("r", "R button", 1f, listOf(r1)),
             startSelect,
+            speed,
         )
         PadStyle.PSX -> listOf(
             dpad,
@@ -145,6 +146,7 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
             shoulder("l", "L1 / L2", 0f, listOf(Face("L2", KeyEvent.KEYCODE_BUTTON_L2), Face("L1", KeyEvent.KEYCODE_BUTTON_L1))),
             shoulder("r", "R1 / R2", 1f, listOf(Face("R1", KeyEvent.KEYCODE_BUTTON_R1), Face("R2", KeyEvent.KEYCODE_BUTTON_R2))),
             startSelect,
+            speed,
         )
         // mupen64plus-next: A = RetroPad B, B = RetroPad Y, Z = L2, C buttons = right stick.
         PadStyle.N64 -> listOf(
@@ -154,6 +156,7 @@ fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
             shoulder("l", "L / Z", 0f, listOf(l1, Face("Z", KeyEvent.KEYCODE_BUTTON_L2))),
             shoulder("r", "R button", 1f, listOf(r1)),
             PadControl("startselect", "Start", Placement(0.5f, 1f)) { StartSelect(sink, showSelect = false) },
+            speed,
         )
     }
 }
@@ -264,13 +267,14 @@ private fun PadButton(
     var pressed by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val vibrate = LocalPadLook.current.haptics
+    val skin = LocalPadSkin.current
     val currentOnChange by rememberUpdatedState(onChange)
     Box(
         Modifier
             .size(width = width, height = size)
             .clip(shape)
-            .background(if (pressed) FillPressed else Fill)
-            .border(1.5.dp, Edge, shape)
+            .background(if (pressed) skin.pressed else skin.fillFor(label))
+            .border(1.5.dp, skin.edge, shape)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -287,7 +291,26 @@ private fun PadButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = Label, fontSize = fontSize.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = skin.textFor(label), fontSize = fontSize.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Cycles the game speed 1× → 2× → 3×. */
+@Composable
+private fun SpeedButton(sink: PadSink) {
+    val skin = LocalPadSkin.current
+    val shape = RoundedCornerShape(50)
+    val fast = sink.speed > 1
+    Box(
+        Modifier
+            .size(width = 64.dp, height = 34.dp)
+            .clip(shape)
+            .background(if (fast) skin.pressed else skin.fill)
+            .border(1.5.dp, skin.edge, shape)
+            .pointerInput(Unit) { detectTapGestures { sink.cycleSpeed() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("▶▶ ${sink.speed}×", color = skin.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -337,6 +360,10 @@ private fun DPad(sink: PadSink, size: Dp = 160.dp) {
     var dir by remember { mutableStateOf(IntOffset(0, 0)) }
     val haptics = LocalHapticFeedback.current
     val vibrate = LocalPadLook.current.haptics
+    val skin = LocalPadSkin.current
+    val Fill = skin.fill
+    val FillPressed = skin.pressed
+    val Edge = skin.edge
     Box(
         Modifier
             .size(size)
@@ -391,6 +418,10 @@ private fun DPad(sink: PadSink, size: Dp = 160.dp) {
 @Composable
 private fun Stick(sink: PadSink, source: Int, size: Dp = 160.dp) {
     var knob by remember { mutableStateOf(Offset.Zero) }
+    val skin = LocalPadSkin.current
+    val Fill = skin.fill
+    val FillPressed = skin.pressed
+    val Edge = skin.edge
     Box(
         Modifier
             .size(size)

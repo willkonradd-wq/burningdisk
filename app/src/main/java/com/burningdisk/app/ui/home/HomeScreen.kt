@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -111,6 +112,7 @@ fun HomeScreen(
     onBaseRoms: () -> Unit,
     onSettings: () -> Unit,
     onPatchFile: (Uri) -> Unit,
+    onSaves: () -> Unit,
 ) {
     val context = LocalContext.current
     val library = remember { Library.get(context) }
@@ -201,7 +203,7 @@ fun HomeScreen(
             PortraitHome(
                 games = games,
                 pager = pager,
-                topBar = { TopBar(onDiscover, onPatch, onBaseRoms, onSettings, showClock = settings.showClock) },
+                topBar = { TopBar(onDiscover, onPatch, onBaseRoms, onSettings, onSaves, showClock = settings.showClock) },
                 onPlay = onPlay,
                 onOptions = { optionsFor = it },
                 onImport = { importGames() },
@@ -215,7 +217,7 @@ fun HomeScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 28.dp, vertical = 14.dp),
         ) {
-            TopBar(onDiscover, onPatch, onBaseRoms, onSettings, showClock = settings.showClock)
+            TopBar(onDiscover, onPatch, onBaseRoms, onSettings, onSaves, showClock = settings.showClock)
             Spacer(Modifier.height(18.dp))
 
             // ------------------------------------------------ the tile row
@@ -327,6 +329,7 @@ private fun TopBar(
     onPatch: () -> Unit,
     onBaseRoms: () -> Unit,
     onSettings: () -> Unit,
+    onSaves: () -> Unit,
     showClock: Boolean,
 ) {
     var now by remember { mutableStateOf(LocalTime.now()) }
@@ -338,6 +341,7 @@ private fun TopBar(
         ) {
             FunctionIcon(Icons.Filled.Explore, "Discover", onDiscover)
             FunctionIcon(Icons.Filled.AutoFixHigh, "Patch", onPatch)
+            FunctionIcon(Icons.Filled.Save, "Saves", onSaves)
             FunctionIcon(Icons.Filled.Inventory2, "Base ROMs", onBaseRoms)
             FunctionIcon(Icons.Filled.Settings, "Settings", onSettings)
         }

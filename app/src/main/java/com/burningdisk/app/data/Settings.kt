@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import com.burningdisk.app.game.SkinChoice
 import com.burningdisk.app.ui.theme.Bd
 import com.burningdisk.app.ui.theme.Palette
 import java.io.File
@@ -56,6 +57,7 @@ data class AppSettings(
     val padScale: Float = 1.0f,
     val haptics: Boolean = true,
     val autoHidePad: Boolean = true,
+    val padSkin: SkinChoice = SkinChoice.AUTO,
     // Home background
     val palette: Palette = Palette.CRIMSON,
     val background: BackgroundStyle = BackgroundStyle.WAVES,

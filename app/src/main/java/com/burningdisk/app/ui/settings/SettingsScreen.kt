@@ -60,6 +60,8 @@ import com.burningdisk.app.data.Motion
 import com.burningdisk.app.data.OrientationMode
 import com.burningdisk.app.data.ScreenFilter
 import com.burningdisk.app.data.SettingsStore
+import com.burningdisk.app.data.GameSystem
+import com.burningdisk.app.game.SkinChoice
 import com.burningdisk.app.ui.components.AppBackground
 import com.burningdisk.app.ui.theme.Bd
 import com.burningdisk.app.ui.theme.Palette
@@ -112,11 +114,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                         "Saves a quick state when you leave a game and picks up from it next time.",
                         s.resumeWhereLeft,
                     ) { v -> set { it.copy(resumeWhereLeft = v) } }
-                    Choice("Fast-forward speed", listOf(2, 3, 4), s.fastForwardSpeed, { "$it×" }) { v -> set { it.copy(fastForwardSpeed = v) } }
                     Toggle("Mute game audio", null, s.muteAudio) { v -> set { it.copy(muteAudio = v) } }
                 }
 
                 Section("Touch controls") {
+                    Label("Controller skin")
+                    SkinPicker(s.padSkin) { v -> set { it.copy(padSkin = v) } }
+                    Hint("Match console picks a look for each system, like the Game Boy's grey body or coloured Super buttons. The skin also fills the space around the game.")
                     SliderRow("Opacity", s.padOpacity, 0.2f..1f, "${(s.padOpacity * 100).toInt()}%") { v -> set { it.copy(padOpacity = v) } }
                     SliderRow("Size", s.padScale, 0.8f..1.3f, "${(s.padScale * 100).toInt()}%") { v -> set { it.copy(padScale = v) } }
                     Toggle("Vibrate on press", null, s.haptics) { v -> set { it.copy(haptics = v) } }
@@ -268,6 +272,42 @@ private fun Swatches(selected: Palette, onSelect: (Palette) -> Unit) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(p.label, color = if (p == selected) Color.White else Bd.Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SkinPicker(selected: SkinChoice, onSelect: (SkinChoice) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SkinChoice.entries.forEach { choice ->
+            // Preview using a typical console for "Match console".
+            val skin = choice.resolve(GameSystem.SNES)
+            val on = choice == selected
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onSelect(choice) }) {
+                Box(
+                    Modifier
+                        .size(width = 70.dp, height = 46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Brush.verticalGradient(skin.backdrop))
+                        .border(if (on) 2.dp else 1.dp, if (on) Color.White else Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (choice == SkinChoice.AUTO) {
+                        Text("Auto", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf("Y", "A").forEach { b ->
+                                Box(
+                                    Modifier.size(16.dp).clip(CircleShape).background(skin.fillFor(b)).border(1.dp, skin.edge, CircleShape),
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(choice.label, color = if (on) Color.White else Bd.Muted, fontSize = 11.sp)
             }
         }
     }
