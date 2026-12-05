@@ -38,61 +38,6 @@ import com.burningdisk.app.ui.theme.Bd
 import kotlin.math.PI
 import kotlin.math.sin
 
-/** The PS4-style animated wave backdrop, in red. [tint] shifts toward the focused game. */
-@Composable
-fun WaveBackground(tint: Color = Bd.Ember, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit = {}) {
-    val t = rememberInfiniteTransition(label = "waves")
-    val phase by t.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase",
-    )
-    Box(modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(
-                Brush.verticalGradient(
-                    0f to Bd.Night,
-                    0.55f to Bd.Deep,
-                    1f to lerpColor(Bd.Deep, tint, 0.55f),
-                ),
-            )
-            drawRect(
-                Brush.radialGradient(
-                    listOf(tint.copy(alpha = 0.35f), Color.Transparent),
-                    center = Offset(size.width * 0.2f, size.height * 0.15f),
-                    radius = size.width * 0.7f,
-                ),
-            )
-            wave(phase, 0.62f, 0.08f, 1.3f, Color.White.copy(alpha = 0.10f), 2.2f)
-            wave(phase * 1.4f + 1f, 0.66f, 0.06f, 1.9f, tint.copy(alpha = 0.40f), 1.4f)
-            wave(-phase + 2f, 0.70f, 0.05f, 1.1f, Bd.Flame.copy(alpha = 0.22f), 1.0f)
-            wave(phase * 0.7f + 4f, 0.74f, 0.07f, 2.4f, Color.White.copy(alpha = 0.06f), 3.2f)
-        }
-        content()
-    }
-}
-
-private fun DrawScope.wave(phase: Float, baseline: Float, amp: Float, freq: Float, color: Color, thickness: Float) {
-    val w = size.width
-    val h = size.height
-    val top = Path()
-    val steps = 64
-    for (i in 0..steps) {
-        val x = w * i / steps
-        val y = h * baseline + h * amp * sin(freq * 2 * PI.toFloat() * i / steps + phase)
-        if (i == 0) top.moveTo(x, y) else top.lineTo(x, y)
-    }
-    for (i in steps downTo 0) {
-        val x = w * i / steps
-        val y = h * baseline + h * amp * sin(freq * 2 * PI.toFloat() * i / steps + phase + 0.6f) +
-            h * 0.012f * thickness
-        top.lineTo(x, y)
-    }
-    top.close()
-    drawPath(top, color)
-}
-
 fun lerpColor(a: Color, b: Color, f: Float) = Color(
     red = a.red + (b.red - a.red) * f,
     green = a.green + (b.green - a.green) * f,

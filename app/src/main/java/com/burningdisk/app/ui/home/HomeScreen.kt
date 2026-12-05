@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,7 +74,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import android.content.res.Configuration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,7 +86,8 @@ import com.burningdisk.app.data.Library
 import com.burningdisk.app.ui.components.GameArt
 import com.burningdisk.app.ui.components.GlassPanel
 import com.burningdisk.app.ui.components.TagChip
-import com.burningdisk.app.ui.components.WaveBackground
+import com.burningdisk.app.ui.components.AppBackground
+import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.ui.theme.Bd
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -96,6 +101,7 @@ fun HomeScreen(
     onDiscover: () -> Unit,
     onPatch: () -> Unit,
     onBaseRoms: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val context = LocalContext.current
     val library = remember { Library.get(context) }
@@ -135,13 +141,11 @@ fun HomeScreen(
     val keyFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
 
-    val tint by animateColorAsState(
-        focusedGame?.system?.accent?.let { com.burningdisk.app.ui.components.lerpColor(Bd.Ember, it, 0.35f) } ?: Bd.Ember,
-        tween(600),
-        label = "tint",
-    )
+    val settings by remember { SettingsStore.get(context) }.state.collectAsState()
+    val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    val tint by animateColorAsState(focusedGame?.system?.accent ?: Bd.Ember, tween(600), label = "tint")
 
-    WaveBackground(
+    AppBackground(
         tint = tint,
         modifier = Modifier
             .focusRequester(keyFocus)
@@ -166,10 +170,11 @@ fun HomeScreen(
             Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .padding(horizontal = 28.dp, vertical = 14.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = if (portrait) 16.dp else 28.dp, vertical = 14.dp),
         ) {
-            TopBar(onDiscover = onDiscover, onPatch = onPatch, onBaseRoms = onBaseRoms)
-            Spacer(Modifier.height(18.dp))
+            TopBar(onDiscover, onPatch, onBaseRoms, onSettings, showClock = settings.showClock)
+            Spacer(Modifier.height(if (portrait) 28.dp else 18.dp))
 
             // ------------------------------------------------ the tile row
             LazyRow(
@@ -218,9 +223,9 @@ fun HomeScreen(
                     PillButton("Options", Icons.Filled.MoreHoriz) { optionsFor = focusedGame }
                 }
                 Spacer(Modifier.height(12.dp))
-                InfoCards(focusedGame)
+                InfoCards(focusedGame, stacked = portrait)
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton("Import games", Icons.Filled.Add, primary = true) { importGames() }
                     PillButton("Patch a hack", Icons.Filled.AutoFixHigh) { onPatch() }
                     PillButton("Browse hacks", Icons.Filled.Explore) { onDiscover() }
@@ -252,30 +257,39 @@ fun HomeScreen(
 }
 
 @Composable
-private fun TopBar(onDiscover: () -> Unit, onPatch: () -> Unit, onBaseRoms: () -> Unit) {
+private fun TopBar(
+    onDiscover: () -> Unit,
+    onPatch: () -> Unit,
+    onBaseRoms: () -> Unit,
+    onSettings: () -> Unit,
+    showClock: Boolean,
+) {
     var now by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalTime.now(); delay(15_000) } }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.horizontalScroll(rememberScrollState()),
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             FunctionIcon(Icons.Filled.Explore, "Discover", onDiscover)
             FunctionIcon(Icons.Filled.AutoFixHigh, "Patch", onPatch)
             FunctionIcon(Icons.Filled.Inventory2, "Base ROMs", onBaseRoms)
+            FunctionIcon(Icons.Filled.Settings, "Settings", onSettings)
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(10.dp))
         Box(
             Modifier.size(30.dp).clip(CircleShape).background(Bd.Flame),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.Person, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            now.format(DateTimeFormatter.ofPattern("h:mm a")),
-            color = Bd.Text,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Light,
-        )
+        if (showClock) {
+            Spacer(Modifier.width(10.dp))
+            Text(
+                now.format(DateTimeFormatter.ofPattern("h:mm a")),
+                color = Bd.Text,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Light,
+            )
+        }
     }
 }
 
@@ -344,48 +358,65 @@ private fun PillButton(label: String, icon: ImageVector, primary: Boolean = fals
 }
 
 @Composable
-private fun InfoCards(game: Game) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        GlassPanel(Modifier.weight(1f)) {
-            Column {
-                Text("ABOUT", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
-                Spacer(Modifier.height(6.dp))
-                Text(game.system.fullName, color = Color.White, fontSize = 14.sp)
-                if (game.isHack) {
-                    Text("ROM hack of ${game.baseGame ?: "unknown base"}", color = Bd.Muted, fontSize = 12.sp)
-                }
-            }
+private fun InfoCards(game: Game, stacked: Boolean) {
+    if (stacked) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            GlassPanel(Modifier.fillMaxWidth()) { AboutCard(game) }
+            GlassPanel(Modifier.fillMaxWidth()) { TagsCard(game) }
+            GlassPanel(Modifier.fillMaxWidth()) { ActivityCard(game) }
         }
-        GlassPanel(Modifier.weight(1.3f)) {
-            Column {
-                Text("TAGS", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
-                Spacer(Modifier.height(6.dp))
-                val tags = buildList {
-                    if (game.isHack) add("ROM hack")
-                    addAll(game.tags)
-                }
-                if (tags.isEmpty()) {
-                    Text("No tags yet. Add some in Options.", color = Bd.Muted, fontSize = 12.sp)
-                } else {
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) { tags.forEach { TagChip(it, strong = it == "ROM hack") } }
-                }
-            }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            GlassPanel(Modifier.weight(1f)) { AboutCard(game) }
+            GlassPanel(Modifier.weight(1.3f)) { TagsCard(game) }
+            GlassPanel(Modifier.weight(1f)) { ActivityCard(game) }
         }
-        GlassPanel(Modifier.weight(1f)) {
-            Column {
-                Text("ACTIVITY", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
-                Spacer(Modifier.height(6.dp))
-                Text(formatPlayTime(game.playSeconds), color = Color.White, fontSize = 14.sp)
-                Text(
-                    if (game.lastPlayedAt == 0L) "Never played" else "Last played ${relative(game.lastPlayedAt)}",
-                    color = Bd.Muted,
-                    fontSize = 12.sp,
-                )
-            }
+    }
+}
+
+@Composable
+private fun AboutCard(game: Game) {
+    Column {
+        Text("ABOUT", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
+        Spacer(Modifier.height(6.dp))
+        Text(game.system.fullName, color = Color.White, fontSize = 14.sp)
+        if (game.isHack) {
+            Text("ROM hack of ${game.baseGame ?: "unknown base"}", color = Bd.Muted, fontSize = 12.sp)
         }
+    }
+}
+
+@Composable
+private fun TagsCard(game: Game) {
+    Column {
+        Text("TAGS", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
+        Spacer(Modifier.height(6.dp))
+        val tags = buildList {
+            if (game.isHack) add("ROM hack")
+            addAll(game.tags)
+        }
+        if (tags.isEmpty()) {
+            Text("No tags yet. Add some in Options.", color = Bd.Muted, fontSize = 12.sp)
+        } else {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) { tags.forEach { TagChip(it, strong = it == "ROM hack") } }
+        }
+    }
+}
+
+@Composable
+private fun ActivityCard(game: Game) {
+    Column {
+        Text("ACTIVITY", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
+        Spacer(Modifier.height(6.dp))
+        Text(formatPlayTime(game.playSeconds), color = Color.White, fontSize = 14.sp)
+        Text(
+            if (game.lastPlayedAt == 0L) "Never played" else "Last played ${relative(game.lastPlayedAt)}",
+            color = Bd.Muted,
+            fontSize = 12.sp,
+        )
     }
 }
 

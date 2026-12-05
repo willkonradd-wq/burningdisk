@@ -1,0 +1,287 @@
+package com.burningdisk.app.ui.settings
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.burningdisk.app.data.AppSettings
+import com.burningdisk.app.data.BackgroundStyle
+import com.burningdisk.app.data.Motion
+import com.burningdisk.app.data.OrientationMode
+import com.burningdisk.app.data.ScreenFilter
+import com.burningdisk.app.data.SettingsStore
+import com.burningdisk.app.ui.components.AppBackground
+import com.burningdisk.app.ui.theme.Bd
+import com.burningdisk.app.ui.theme.Palette
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember { SettingsStore.get(context) }
+    val s by store.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    var imageError by remember { mutableStateOf<String?>(null) }
+    fun set(transform: (AppSettings) -> AppSettings) = store.update(transform)
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            imageError = runCatching { store.setBackgroundImage(uri) }.exceptionOrNull()?.let { it.message ?: "Couldn't use that picture." }
+        }
+    }
+
+    // The settings page sits on the live background, so changes preview instantly.
+    AppBackground {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+                    Text("Settings", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                }
+                Spacer(Modifier.height(8.dp))
+
+                Section("Display") {
+                    Choice("Menu orientation", OrientationMode.entries, s.menuOrientation, { it.label }) { v -> set { it.copy(menuOrientation = v) } }
+                    Choice("Game orientation", OrientationMode.entries, s.gameOrientation, { it.label }) { v -> set { it.copy(gameOrientation = v) } }
+                    Hint("Portrait puts the game on top and the controls underneath. Auto-rotate follows your phone (and its rotation lock).")
+                    Choice("Screen filter", ScreenFilter.entries, s.filter, { it.label }) { v -> set { it.copy(filter = v) } }
+                    Hint("Auto keeps 2D games pixel-sharp and smooths N64 and PS1.")
+                }
+
+                Section("Gameplay") {
+                    Toggle(
+                        "Resume where you left off",
+                        "Saves a quick state when you leave a game and picks up from it next time.",
+                        s.resumeWhereLeft,
+                    ) { v -> set { it.copy(resumeWhereLeft = v) } }
+                    Choice("Fast-forward speed", listOf(2, 3, 4), s.fastForwardSpeed, { "$it×" }) { v -> set { it.copy(fastForwardSpeed = v) } }
+                    Toggle("Mute game audio", null, s.muteAudio) { v -> set { it.copy(muteAudio = v) } }
+                }
+
+                Section("Touch controls") {
+                    SliderRow("Opacity", s.padOpacity, 0.2f..1f, "${(s.padOpacity * 100).toInt()}%") { v -> set { it.copy(padOpacity = v) } }
+                    SliderRow("Size", s.padScale, 0.8f..1.3f, "${(s.padScale * 100).toInt()}%") { v -> set { it.copy(padScale = v) } }
+                    Toggle("Vibrate on press", null, s.haptics) { v -> set { it.copy(haptics = v) } }
+                    Toggle("Hide when a controller is used", "The touch pad disappears as soon as you press a button on a Bluetooth controller.", s.autoHidePad) { v ->
+                        set { it.copy(autoHidePad = v) }
+                    }
+                }
+
+                Section("Home background") {
+                    Label("Theme colour")
+                    Swatches(s.palette) { p -> set { it.copy(palette = p) } }
+                    Choice("Style", BackgroundStyle.entries, s.background, { it.label }) { v ->
+                        if (v == BackgroundStyle.IMAGE && s.backgroundImage == null) {
+                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        } else {
+                            set { it.copy(background = v) }
+                        }
+                    }
+                    if (s.background == BackgroundStyle.IMAGE || s.backgroundImage != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SmallButton(if (s.backgroundImage == null) "Choose picture" else "Change picture", Icons.Filled.Image) {
+                                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                            if (s.backgroundImage != null) SmallButton("Remove picture", null) { store.clearBackgroundImage() }
+                        }
+                        imageError?.let { Text(it, color = Bd.Gold, fontSize = 12.sp) }
+                        if (s.background == BackgroundStyle.IMAGE) {
+                            SliderRow("Darken picture", s.backgroundDim, 0f..0.85f, "${(s.backgroundDim * 100).toInt()}%") { v -> set { it.copy(backgroundDim = v) } }
+                            Toggle("Blur picture", "Keeps tiles and text easy to read.", s.backgroundBlur) { v -> set { it.copy(backgroundBlur = v) } }
+                        }
+                    }
+                    Choice("Animation", Motion.entries, s.motion, { it.label }) { v -> set { it.copy(motion = v) } }
+                    Toggle("Tint with the selected game's colour", null, s.followGameColor) { v -> set { it.copy(followGameColor = v) } }
+                    Toggle("Show clock", null, s.showClock) { v -> set { it.copy(showClock = v) } }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                SmallButton("Reset all settings", null) { store.reset() }
+                Spacer(Modifier.height(30.dp))
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ building blocks
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Bd.Panel)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = Bd.Flame)
+        content()
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, color = Color.White, fontSize = 15.sp)
+
+@Composable
+private fun Hint(text: String) = Text(text, color = Bd.Muted, fontSize = 12.sp)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Choice(label: String, options: List<T>, selected: T, name: (T) -> String, onSelect: (T) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Label(label)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { o ->
+                val on = o == selected
+                Text(
+                    name(o),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onSelect(o) }
+                        .background(if (on) Color.White else Bd.Glass)
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    color = if (on) Bd.Ember else Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Toggle(label: String, description: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Label(label)
+            if (description != null) Hint(description)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = Bd.Flame, checkedThumbColor = Color.White),
+        )
+    }
+}
+
+@Composable
+private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRange<Float>, valueText: String, onChange: (Float) -> Unit) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label(label)
+            Spacer(Modifier.weight(1f))
+            Text(valueText, color = Bd.Muted, fontSize = 13.sp)
+        }
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Bd.Flame, inactiveTrackColor = Bd.Glass),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Swatches(selected: Palette, onSelect: (Palette) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Palette.entries.forEach { p ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onSelect(p) }) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(p.flame, p.ember, p.deep)))
+                        .border(if (p == selected) 2.dp else 1.dp, if (p == selected) Color.White else Color.White.copy(alpha = 0.25f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (p == selected) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(p.label, color = if (p == selected) Color.White else Bd.Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .background(Bd.Glass)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(label, color = Color.White, fontSize = 13.sp)
+    }
+}

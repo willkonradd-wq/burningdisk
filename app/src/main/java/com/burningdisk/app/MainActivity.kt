@@ -10,7 +10,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.navArgument
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.game.GameActivity
+import com.burningdisk.app.ui.settings.SettingsScreen
 import com.burningdisk.app.ui.discover.DiscoverScreen
 import com.burningdisk.app.ui.home.HomeScreen
 import com.burningdisk.app.ui.patch.PatchScreen
@@ -21,7 +26,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val settingsStore = SettingsStore.get(this)
+        settingsStore.state.value.menuOrientation.apply(this)
         setContent {
+            val settings by settingsStore.state.collectAsState()
+            LaunchedEffect(settings.menuOrientation) { settings.menuOrientation.apply(this@MainActivity) }
             BurningDiskTheme {
                 val nav = rememberNavController()
                 NavHost(navController = nav, startDestination = "home") {
@@ -36,6 +45,7 @@ class MainActivity : ComponentActivity() {
                             onDiscover = { nav.navigate("discover") },
                             onPatch = { nav.navigate("patch") },
                             onBaseRoms = { nav.navigate("bases") },
+                            onSettings = { nav.navigate("settings") },
                         )
                     }
                     composable("discover") {
@@ -55,6 +65,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable("bases") { BaseRomScreen(onBack = { nav.popBackStack() }) }
+                    composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
                 }
             }
         }

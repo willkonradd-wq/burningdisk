@@ -24,9 +24,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -51,17 +53,29 @@ interface PadSink {
     fun motion(source: Int, x: Float, y: Float)
 }
 
-private val Fill = Color.White.copy(alpha = 0.16f)
-private val FillPressed = Color.White.copy(alpha = 0.42f)
-private val Edge = Color.White.copy(alpha = 0.35f)
-private val Label = Color.White.copy(alpha = 0.85f)
+// Base colours; the whole pad is faded by the user's opacity setting.
+private val Fill = Color.White.copy(alpha = 0.22f)
+private val FillPressed = Color.White.copy(alpha = 0.58f)
+private val Edge = Color.White.copy(alpha = 0.48f)
+private val Label = Color.White
+
+/** How the pad looks and feels, from Settings. */
+data class PadLook(val opacity: Float = 0.75f, val haptics: Boolean = true)
+
+val LocalPadLook = staticCompositionLocalOf { PadLook() }
 
 private data class Face(val label: String, val key: Int)
 
 /** Full on-screen controller for a system, drawn over the game. */
 @Composable
 fun TouchPad(style: PadStyle, sink: PadSink, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
+    val look = LocalPadLook.current
+    Box(
+        modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = look.opacity }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
         when (style) {
             PadStyle.NES, PadStyle.GB -> {
                 DPad(sink, Modifier.align(Alignment.BottomStart))
@@ -133,6 +147,7 @@ private fun PadButton(
 ) {
     var pressed by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    val vibrate = LocalPadLook.current.haptics
     Box(
         Modifier
             .size(width = width, height = size)
@@ -143,7 +158,7 @@ private fun PadButton(
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     pressed = true
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (vibrate) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onChange(true)
                     do {
                         val event = awaitPointerEvent()
@@ -207,6 +222,7 @@ private fun BoxScope.StartSelect(sink: PadSink, showSelect: Boolean = true) {
 private fun DPad(sink: PadSink, modifier: Modifier, size: Dp = 160.dp) {
     var dir by remember { mutableStateOf(IntOffset(0, 0)) }
     val haptics = LocalHapticFeedback.current
+    val vibrate = LocalPadLook.current.haptics
     Box(
         modifier
             .size(size)
@@ -227,7 +243,7 @@ private fun DPad(sink: PadSink, modifier: Modifier, size: Dp = 160.dp) {
                         }
                     }
                     if (next != dir) {
-                        if (next != IntOffset(0, 0)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (vibrate && next != IntOffset(0, 0)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         dir = next
                         sink.motion(GLRetroView.MOTION_SOURCE_DPAD, next.x.toFloat(), next.y.toFloat())
                     }

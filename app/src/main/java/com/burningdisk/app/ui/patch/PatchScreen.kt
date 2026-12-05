@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -113,6 +114,7 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
     }
 
     val base = data.baseRoms.firstOrNull { it.id == baseId }
+    val portrait = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
     val crcMismatch = info?.requiredSourceCrc != null && base != null &&
         !base.crc32.equals(info!!.requiredSourceCrc, ignoreCase = true)
 
@@ -134,9 +136,9 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
             }
             Spacer(Modifier.height(10.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
+            val step1: @Composable (Modifier) -> Unit = { m ->
                 // ---------- Step 1: patch
-                Step(1, "Patch file", done = info != null, modifier = Modifier.weight(1f)) {
+                Step(1, "Patch file", done = info != null, modifier = m) {
                     Text(
                         "Choose the .ips, .ups, .bps or .xdelta file from the hack's official page.",
                         color = Bd.Muted, fontSize = 13.sp,
@@ -161,8 +163,10 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                     }
                 }
 
+            }
+            val step2: @Composable (Modifier) -> Unit = { m ->
                 // ---------- Step 2: base ROM
-                Step(2, "Base ROM", done = base != null && !crcMismatch, modifier = Modifier.weight(1f)) {
+                Step(2, "Base ROM", done = base != null && !crcMismatch, modifier = m) {
                     Text(
                         hack?.let { "Needs: ${it.baseGame}" } ?: "Pick the clean ROM this hack is built on.",
                         color = Bd.Muted, fontSize = 13.sp,
@@ -182,6 +186,16 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                             color = Bd.Gold, fontSize = 12.sp,
                         )
                     }
+                }
+            }
+            if (portrait) {
+                step1(Modifier.fillMaxWidth())
+                Spacer(Modifier.height(14.dp))
+                step2(Modifier.fillMaxWidth())
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    step1(Modifier.weight(1f))
+                    step2(Modifier.weight(1f))
                 }
             }
 

@@ -266,7 +266,7 @@ private fun HackDetail(
                 .widthIn(max = 620.dp)
                 .padding(24.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1E080D))
+                .background(lerpColor(Bd.Night, Bd.Deep, 0.6f))
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp),
         ) {

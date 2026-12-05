@@ -1,5 +1,6 @@
 package com.burningdisk.app.game
 
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
@@ -15,19 +16,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,8 +43,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -47,15 +59,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.burningdisk.app.data.AppSettings
 import com.burningdisk.app.data.Game
 import com.burningdisk.app.data.GameSystem
 import com.burningdisk.app.data.Library
+import com.burningdisk.app.data.ScreenFilter
+import com.burningdisk.app.data.SettingsStore
+import com.burningdisk.app.data.aspect
+import com.burningdisk.app.data.optionsFor
 import com.burningdisk.app.ui.theme.Bd
 import com.burningdisk.app.ui.theme.BurningDiskTheme
 import com.swordfish.libretrodroid.GLRetroView
 import com.swordfish.libretrodroid.GLRetroViewData
 import com.swordfish.libretrodroid.ShaderConfig
 import com.swordfish.libretrodroid.Variable
+import com.swordfish.libretrodroid.ViewportAlignment
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -69,14 +88,17 @@ class GameActivity : ComponentActivity() {
     }
 
     private lateinit var library: Library
+    private lateinit var settings: AppSettings
     private lateinit var game: Game
     private lateinit var retroView: GLRetroView
     private var resumedAt = 0L
     private var ready = false
+    private var lastPortrait: Boolean? = null
 
     private var menuOpen by mutableStateOf(false)
     private var showPad by mutableStateOf(true)
     private var fastForward by mutableStateOf(false)
+    private var filter by mutableStateOf(ScreenFilter.AUTO)
 
     private val sink = object : PadSink {
         override fun key(keyCode: Int, pressed: Boolean) {
@@ -88,9 +110,15 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    private fun isPortrait() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         library = Library.get(this)
+        settings = SettingsStore.get(this).state.value
+        settings.gameOrientation.apply(this)
+        filter = settings.filter
+
         val found = intent.getStringExtra(EXTRA_GAME_ID)?.let { library.game(it) }
         if (found == null) {
             Toast.makeText(this, "Game not found", Toast.LENGTH_SHORT).show()
@@ -100,33 +128,36 @@ class GameActivity : ComponentActivity() {
         game = found
         hideSystemBars()
 
+        val portrait = isPortrait()
+        lastPortrait = portrait
         val sram = library.sramFile(game.id).takeIf { it.exists() }?.readBytes()
         val data = GLRetroViewData(this).apply {
             coreFilePath = game.system.coreLibrary
             gameFilePath = game.path
             systemDirectory = library.systemDir.absolutePath
             savesDirectory = library.savesDir.absolutePath
-            variables = game.system.options.map { Variable(it.key, it.value) }.toTypedArray()
+            variables = game.system.optionsFor(portrait).map { Variable(it.key, it.value) }.toTypedArray()
             saveRAMState = sram
-            shader = if (game.system == GameSystem.N64 || game.system == GameSystem.PSX) ShaderConfig.Default else ShaderConfig.Sharp
+            shader = shaderFor(filter)
+            viewportAlignment = if (portrait) ViewportAlignment.TOP else ViewportAlignment.CENTER
             rumbleEventsEnabled = true
             preferLowLatencyAudio = true
         }
         retroView = GLRetroView(this, data).apply {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            audioEnabled = !settings.muteAudio
         }
         lifecycle.addObserver(retroView)
-        // Added after the view, so on pause this runs first, while the
-        // emulator is still running and can hand over its save data.
+        // Added after the view, so on pause this runs first, while the emulator
+        // is still running and can hand over its save data.
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onPause(owner: LifecycleOwner) = persistSram()
+            override fun onPause(owner: LifecycleOwner) = persist(includeResumeState = true)
         })
-        // Also autosave in-game saves every 30 seconds in case of a crash.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
                     delay(30_000)
-                    persistSram()
+                    persist(includeResumeState = false)
                 }
             }
         }
@@ -144,7 +175,12 @@ class GameActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            retroView.getGLRetroEvents().collect { if (it is GLRetroView.GLRetroEvents.FrameRendered) ready = true }
+            retroView.getGLRetroEvents().collect {
+                if (it is GLRetroView.GLRetroEvents.FrameRendered && !ready) {
+                    ready = true
+                    maybeResume()
+                }
+            }
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -153,26 +189,74 @@ class GameActivity : ComponentActivity() {
 
         setContent {
             BurningDiskTheme {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    AndroidView(factory = { retroView }, modifier = Modifier.fillMaxSize())
-                    if (showPad && !menuOpen) TouchPad(game.system.pad, sink)
-                    Box(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .clickable { menuOpen = true },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White.copy(alpha = 0.85f)) }
-                    if (menuOpen) PauseMenu()
-                }
+                GameScreen()
             }
         }
     }
 
-    @androidx.compose.runtime.Composable
+    @Composable
+    private fun GameScreen() {
+        val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+        LaunchedEffect(portrait) { onOrientationChanged(portrait) }
+
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+            // Portrait: game on top at its own shape, controls in the space below.
+            val gameHeight = if (portrait) min(maxWidth / game.system.aspect(true), maxHeight * 0.62f) else maxHeight
+            val gameModifier = if (portrait) {
+                Modifier.fillMaxWidth().height(gameHeight).align(Alignment.TopCenter).padding(top = 8.dp)
+            } else {
+                Modifier.fillMaxSize()
+            }
+            AndroidView(factory = { retroView }, modifier = gameModifier)
+
+            if (showPad && !menuOpen) {
+                val padModifier = if (portrait) {
+                    Modifier.fillMaxWidth().height(maxHeight - gameHeight).align(Alignment.BottomCenter)
+                } else {
+                    Modifier.fillMaxSize()
+                }
+                val d = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(d.density * settings.padScale, d.fontScale),
+                    LocalPadLook provides PadLook(settings.padOpacity, settings.haptics),
+                ) {
+                    TouchPad(game.system.pad, sink, padModifier)
+                }
+            }
+
+            Box(
+                Modifier
+                    .align(if (portrait) Alignment.TopEnd else Alignment.TopCenter)
+                    .padding(top = 10.dp, end = if (portrait) 10.dp else 0.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .clickable { menuOpen = true },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White.copy(alpha = 0.85f)) }
+
+            if (menuOpen) PauseMenu()
+        }
+    }
+
+    private fun onOrientationChanged(portrait: Boolean) {
+        if (!::retroView.isInitialized || lastPortrait == portrait) return
+        lastPortrait = portrait
+        retroView.viewportAlignment = if (portrait) ViewportAlignment.TOP else ViewportAlignment.CENTER
+        if (game.system == GameSystem.NDS) {
+            retroView.updateVariables(*game.system.optionsFor(portrait).map { Variable(it.key, it.value) }.toTypedArray())
+        }
+    }
+
+    private fun shaderFor(f: ScreenFilter): ShaderConfig = when (f) {
+        ScreenFilter.AUTO -> if (game.system == GameSystem.N64 || game.system == GameSystem.PSX) ShaderConfig.Default else ShaderConfig.Sharp
+        ScreenFilter.SHARP -> ShaderConfig.Sharp
+        ScreenFilter.SMOOTH -> ShaderConfig.Default
+        ScreenFilter.LCD -> ShaderConfig.LCD
+        ScreenFilter.CRT -> ShaderConfig.CRT
+    }
+
+    @Composable
     private fun PauseMenu() {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { menuOpen = false },
@@ -182,8 +266,9 @@ class GameActivity : ComponentActivity() {
                 Modifier
                     .width(300.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF1E080D))
+                    .background(Bd.Night)
                     .clickable(interactionSource = null, indication = null) {}
+                    .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -193,18 +278,22 @@ class GameActivity : ComponentActivity() {
                 MenuItem("Resume") { menuOpen = false }
                 MenuItem("Save state") { saveState(); menuOpen = false }
                 MenuItem("Load state") { loadState(); menuOpen = false }
-                MenuItem(if (fastForward) "Fast-forward: on" else "Fast-forward: off") {
+                MenuItem(if (fastForward) "Fast-forward: ${settings.fastForwardSpeed}× on" else "Fast-forward: off") {
                     fastForward = !fastForward
-                    retroView.frameSpeed = if (fastForward) 2 else 1
+                    retroView.frameSpeed = if (fastForward) settings.fastForwardSpeed else 1
+                }
+                MenuItem("Screen filter: ${filter.label}") {
+                    filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
+                    retroView.shader = shaderFor(filter)
                 }
                 MenuItem(if (showPad) "Hide touch controls" else "Show touch controls") { showPad = !showPad }
-                MenuItem("Reset") { retroView.reset(); menuOpen = false }
+                MenuItem("Reset game") { retroView.reset(); menuOpen = false }
                 MenuItem("Quit to home", danger = true) { finish() }
             }
         }
     }
 
-    @androidx.compose.runtime.Composable
+    @Composable
     private fun MenuItem(label: String, danger: Boolean = false, onClick: () -> Unit) {
         Text(
             label,
@@ -217,6 +306,22 @@ class GameActivity : ComponentActivity() {
                 .padding(horizontal = 14.dp, vertical = 11.dp)
                 .width(268.dp),
         )
+    }
+
+    // ------------------------------------------------------------ saving
+
+    private fun resumeFile(): File = File(library.statesDir, "${game.id}.resume.state")
+
+    private fun maybeResume() {
+        if (!settings.resumeWhereLeft) return
+        val file = resumeFile()
+        if (!file.exists()) return
+        lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+            if (runCatching { retroView.unserializeState(bytes) }.getOrDefault(false)) {
+                toast("Resumed where you left off")
+            }
+        }
     }
 
     private fun saveState() {
@@ -241,12 +346,15 @@ class GameActivity : ComponentActivity() {
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
-    /** Persist in-game saves (SRAM) whenever the game is paused or closed. */
-    private fun persistSram() {
+    /** Saves in-game saves (SRAM), plus the resume point when leaving the game. */
+    private fun persist(includeResumeState: Boolean) {
         if (!::retroView.isInitialized || !ready) return
         runCatching {
             val bytes = retroView.serializeSRAM()
             if (bytes.isNotEmpty()) library.sramFile(game.id).writeBytes(bytes)
+        }
+        if (includeResumeState && settings.resumeWhereLeft) {
+            runCatching { resumeFile().writeBytes(retroView.serializeState()) }
         }
     }
 
@@ -278,7 +386,7 @@ class GameActivity : ComponentActivity() {
                 if (event.action == KeyEvent.ACTION_UP) menuOpen = true
                 return true
             }
-            showPad = false // a controller is in use; get the touch pad out of the way
+            if (settings.autoHidePad) showPad = false // a controller is in use; get the touch pad out of the way
             val handled = if (event.action == KeyEvent.ACTION_DOWN) retroView.onKeyDown(event.keyCode, event)
             else retroView.onKeyUp(event.keyCode, event)
             if (handled) return true

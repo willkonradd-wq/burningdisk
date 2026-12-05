@@ -61,8 +61,6 @@ enum class GameSystem(
         options = listOf(
             CoreOption("desmume_pointer_type", "touch"),
             CoreOption("desmume_frameskip", "1"),
-            // Side-by-side screens suit a landscape phone.
-            CoreOption("desmume_screens_layout", "left/right"),
         ),
     ),
     PSX(
@@ -86,3 +84,20 @@ enum class GameSystem(
             entries.flatMap { it.extensions + it.companionExtensions }.distinct()
     }
 }
+
+/** Width / height of the picture, used to size the game area in portrait. */
+fun GameSystem.aspect(portrait: Boolean): Float = when (this) {
+    GameSystem.GB, GameSystem.GBC -> 10f / 9f
+    GameSystem.GBA -> 3f / 2f
+    GameSystem.NDS -> if (portrait) 256f / 384f else 512f / 192f
+    else -> 4f / 3f
+}
+
+/** DS screens side by side in landscape, stacked in portrait. */
+fun GameSystem.optionsFor(portrait: Boolean): List<CoreOption> =
+    if (this == GameSystem.NDS) {
+        options.filterNot { it.key == "desmume_screens_layout" } +
+            CoreOption("desmume_screens_layout", if (portrait) "top/bottom" else "left/right")
+    } else {
+        options
+    }
