@@ -174,7 +174,8 @@ class XdeltaTest {
         assertTrue("decoded at least the uncompressed patch", decoded > 0)
         // And a wrong base must be rejected, not silently produce garbage.
         val none = File(dir, "none.xdelta").readBytes()
-        val wrong = src.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() }
+        // Byte 1000 is copied unchanged into the target, so damaging it must be noticed.
+        val wrong = src.copyOf().also { it[1000] = (it[1000] + 1).toByte() }
         assertThrows(PatchException::class.java) { Patcher.apply(wrong, none) }
     }
 

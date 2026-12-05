@@ -61,6 +61,8 @@ android {
 
     testOptions {
         unitTests.all {
+            // xz's encoder (used only by tests to build LZMA patches) trips an internal assert on flush.
+            it.jvmArgs("-da:org.tukaani...")
             it.testLogging {
                 events("passed", "failed")
                 showStandardStreams = true
