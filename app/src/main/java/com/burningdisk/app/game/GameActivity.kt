@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +35,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -60,6 +65,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.burningdisk.app.data.AppSettings
+import com.burningdisk.app.data.ControlLayouts
+import com.burningdisk.app.data.PadLayout
 import com.burningdisk.app.data.Game
 import com.burningdisk.app.data.GameSystem
 import com.burningdisk.app.data.Library
@@ -100,6 +107,14 @@ class GameActivity : ComponentActivity() {
     private var fastForward by mutableStateOf(false)
     private var filter by mutableStateOf(ScreenFilter.AUTO)
 
+    // Touch-control layout: the one in use, and a working copy while editing.
+    private lateinit var layouts: ControlLayouts
+    private var padLayout by mutableStateOf<PadLayout>(emptyMap())
+    private var editing by mutableStateOf(false)
+    private var draft by mutableStateOf<PadLayout>(emptyMap())
+    private var selectedControl by mutableStateOf<String?>(null)
+    private val controlInfo by lazy { padControls(game.system.pad, sink).associateBy { it.id } }
+
     private val sink = object : PadSink {
         override fun key(keyCode: Int, pressed: Boolean) {
             retroView.sendKeyEvent(if (pressed) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, keyCode)
@@ -130,6 +145,8 @@ class GameActivity : ComponentActivity() {
 
         val portrait = isPortrait()
         lastPortrait = portrait
+        layouts = ControlLayouts.get(this)
+        padLayout = layouts.resolve(game, portrait)
         val sram = library.sramFile(game.id).takeIf { it.exists() }?.readBytes()
         val data = GLRetroViewData(this).apply {
             coreFilePath = game.system.coreLibrary
@@ -184,7 +201,9 @@ class GameActivity : ComponentActivity() {
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { menuOpen = !menuOpen }
+            override fun handleOnBackPressed() {
+                if (editing) editing = false else menuOpen = !menuOpen
+            }
         })
 
         setContent {
@@ -209,7 +228,7 @@ class GameActivity : ComponentActivity() {
             }
             AndroidView(factory = { retroView }, modifier = gameModifier)
 
-            if (showPad && !menuOpen) {
+            if ((showPad && !menuOpen) || editing) {
                 val padModifier = if (portrait) {
                     Modifier.fillMaxWidth().height(maxHeight - gameHeight).align(Alignment.BottomCenter)
                 } else {
@@ -220,28 +239,44 @@ class GameActivity : ComponentActivity() {
                     LocalDensity provides Density(d.density * settings.padScale, d.fontScale),
                     LocalPadLook provides PadLook(settings.padOpacity, settings.haptics),
                 ) {
-                    TouchPad(game.system.pad, sink, padModifier)
+                    TouchPad(
+                        game.system.pad,
+                        sink,
+                        padModifier,
+                        layout = if (editing) draft else padLayout,
+                        editor = if (editing) PadEditor(
+                            selected = selectedControl,
+                            onSelect = { selectedControl = it },
+                            onChange = { id, p -> draft = draft + (id to p) },
+                        ) else null,
+                    )
                 }
             }
 
-            Box(
-                Modifier
-                    .align(if (portrait) Alignment.TopEnd else Alignment.TopCenter)
-                    .padding(top = 10.dp, end = if (portrait) 10.dp else 0.dp)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .clickable { menuOpen = true },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White.copy(alpha = 0.85f)) }
+            if (editing) {
+                EditorBar(portrait, Modifier.align(Alignment.TopCenter))
+            } else {
+                Box(
+                    Modifier
+                        .align(if (portrait) Alignment.TopEnd else Alignment.TopCenter)
+                        .padding(top = 10.dp, end = if (portrait) 10.dp else 0.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .clickable { menuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White.copy(alpha = 0.85f)) }
 
-            if (menuOpen) PauseMenu()
+                if (menuOpen) PauseMenu()
+            }
         }
     }
 
     private fun onOrientationChanged(portrait: Boolean) {
         if (!::retroView.isInitialized || lastPortrait == portrait) return
         lastPortrait = portrait
+        padLayout = layouts.resolve(game, portrait)
+        if (editing) draft = padLayout
         retroView.viewportAlignment = if (portrait) ViewportAlignment.TOP else ViewportAlignment.CENTER
         if (game.system == GameSystem.NDS) {
             retroView.updateVariables(*game.system.optionsFor(portrait).map { Variable(it.key, it.value) }.toTypedArray())
@@ -286,11 +321,87 @@ class GameActivity : ComponentActivity() {
                     filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
                     retroView.shader = shaderFor(filter)
                 }
+                MenuItem("Edit control layout") {
+                    draft = padLayout
+                    selectedControl = null
+                    menuOpen = false
+                    editing = true
+                }
                 MenuItem(if (showPad) "Hide touch controls" else "Show touch controls") { showPad = !showPad }
                 MenuItem("Reset game") { retroView.reset(); menuOpen = false }
                 MenuItem("Quit to home", danger = true) { finish() }
             }
         }
+    }
+
+    /** Toolbar shown while moving controls around. */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun EditorBar(portrait: Boolean, modifier: Modifier) {
+        val id = selectedControl
+        val current = id?.let { draft[it] ?: controlInfo[it]?.default }
+        Column(
+            modifier
+                .padding(top = 8.dp)
+                .width(if (portrait) 340.dp else 430.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Bd.Night.copy(alpha = 0.92f))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                "Editing ${if (portrait) "portrait" else "landscape"} layout",
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            )
+            if (id == null || current == null) {
+                Text("Drag any control to move it. Tap one to resize or hide it.", color = Bd.Muted, fontSize = 12.sp)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(controlInfo[id]?.label ?: id, color = Bd.Flame, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("Size ${(current.scale * 100).toInt()}%", color = Bd.Muted, fontSize = 12.sp)
+                }
+                Slider(
+                    value = current.scale,
+                    onValueChange = { v -> draft = draft + (id to current.copy(scale = v)) },
+                    valueRange = 0.6f..1.8f,
+                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Bd.Flame, inactiveTrackColor = Bd.Glass),
+                )
+                EditorChip(if (current.hidden) "Show this control" else "Hide this control") {
+                    draft = draft + (id to current.copy(hidden = !current.hidden))
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                EditorChip("Save for this game", primary = true) {
+                    layouts.saveForGame(game, portrait, draft)
+                    padLayout = draft
+                    editing = false
+                    toast("Layout saved for ${game.title}")
+                }
+                EditorChip("Save for all ${game.system.shortName} games") {
+                    layouts.saveForSystem(game, portrait, draft)
+                    padLayout = draft
+                    editing = false
+                    toast("Layout saved for every ${game.system.shortName} game")
+                }
+                EditorChip("Reset") { draft = emptyMap(); selectedControl = null }
+                EditorChip("Cancel") { editing = false }
+            }
+        }
+    }
+
+    @Composable
+    private fun EditorChip(label: String, primary: Boolean = false, onClick: () -> Unit) {
+        Text(
+            label,
+            color = if (primary) Bd.Ember else Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onClick)
+                .background(if (primary) Color.White else Color.White.copy(alpha = 0.14f))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+        )
     }
 
     @Composable

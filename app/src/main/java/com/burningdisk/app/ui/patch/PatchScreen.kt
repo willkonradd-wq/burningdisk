@@ -220,6 +220,7 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                                     patchBytes!!,
                                     title.trim(),
                                     tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                                    description = hack?.summary,
                                 )
                             }.onSuccess(onDone).onFailure { error = it.message ?: "Patching failed." }
                             busy = false

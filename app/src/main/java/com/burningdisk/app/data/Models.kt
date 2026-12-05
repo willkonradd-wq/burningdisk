@@ -16,7 +16,18 @@ data class Game(
     val addedAt: Long = System.currentTimeMillis(),
     val lastPlayedAt: Long = 0L,
     val playSeconds: Long = 0L,
+    /** Short blurb shown on the home screen. Filled from the catalog for known hacks. */
+    val description: String? = null,
+    /** A picture the user picked as box art. */
+    val coverPath: String? = null,
 )
+
+/** The description to show, falling back to a sensible default. */
+fun Game.blurb(): String = description?.takeIf { it.isNotBlank() } ?: if (isHack) {
+    "A ${system.fullName} ROM hack built on ${baseGame ?: "a classic game"}. Add your own description in Options."
+} else {
+    "A ${system.fullName} game. Add a description and box art in Options."
+}
 
 /** An unmodified ROM the user owns, kept so patches can be applied to it. */
 @Serializable

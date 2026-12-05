@@ -5,9 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,30 +22,41 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.burningdisk.app.data.PadLayout
 import com.burningdisk.app.data.PadStyle
+import com.burningdisk.app.data.Placement
+import com.burningdisk.app.ui.theme.Bd
 import com.swordfish.libretrodroid.GLRetroView
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -66,69 +80,171 @@ val LocalPadLook = staticCompositionLocalOf { PadLook() }
 
 private data class Face(val label: String, val key: Int)
 
-/** Full on-screen controller for a system, drawn over the game. */
-@Composable
-fun TouchPad(style: PadStyle, sink: PadSink, modifier: Modifier = Modifier) {
-    val look = LocalPadLook.current
-    Box(
-        modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = look.opacity }
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-    ) {
-        when (style) {
-            PadStyle.NES, PadStyle.GB -> {
-                DPad(sink, Modifier.align(Alignment.BottomStart))
-                TwoButtons(Face("B", KeyEvent.KEYCODE_BUTTON_B), Face("A", KeyEvent.KEYCODE_BUTTON_A), sink, Modifier.align(Alignment.BottomEnd))
-                StartSelect(sink)
-            }
-            PadStyle.GBA -> {
-                DPad(sink, Modifier.align(Alignment.BottomStart))
-                TwoButtons(Face("B", KeyEvent.KEYCODE_BUTTON_B), Face("A", KeyEvent.KEYCODE_BUTTON_A), sink, Modifier.align(Alignment.BottomEnd))
-                Shoulders(listOf(Face("L", KeyEvent.KEYCODE_BUTTON_L1)), listOf(Face("R", KeyEvent.KEYCODE_BUTTON_R1)), sink)
-                StartSelect(sink)
-            }
-            PadStyle.SNES, PadStyle.NDS -> {
-                DPad(sink, Modifier.align(Alignment.BottomStart))
+/** One movable piece of the on-screen controller. */
+class PadControl(
+    val id: String,
+    val label: String,
+    val default: Placement,
+    val content: @Composable () -> Unit,
+)
+
+/** Hooks for layout editing. When present, controls are dragged and selected instead of pressed. */
+class PadEditor(
+    val selected: String?,
+    val onSelect: (String) -> Unit,
+    val onChange: (String, Placement) -> Unit,
+)
+
+/** The controls each console gets, with their built-in spots. */
+fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
+    val dpad = PadControl("dpad", "D-pad", Placement(0f, 1f)) { DPad(sink) }
+    val startSelect = PadControl("startselect", "Start / Select", Placement(0.5f, 1f)) { StartSelect(sink) }
+    fun shoulder(id: String, label: String, x: Float, faces: List<Face>) =
+        PadControl(id, label, Placement(x, 0f)) { ShoulderRow(faces, sink) }
+    val l1 = Face("L", KeyEvent.KEYCODE_BUTTON_L1)
+    val r1 = Face("R", KeyEvent.KEYCODE_BUTTON_R1)
+    val ab = PadControl("face", "A / B", Placement(1f, 1f)) {
+        TwoButtons(Face("B", KeyEvent.KEYCODE_BUTTON_B), Face("A", KeyEvent.KEYCODE_BUTTON_A), sink)
+    }
+
+    return when (style) {
+        PadStyle.NES, PadStyle.GB -> listOf(dpad, ab, startSelect)
+        PadStyle.GBA -> listOf(
+            dpad,
+            ab,
+            shoulder("l", "L button", 0f, listOf(l1)),
+            shoulder("r", "R button", 1f, listOf(r1)),
+            startSelect,
+        )
+        PadStyle.SNES, PadStyle.NDS -> listOf(
+            dpad,
+            PadControl("face", "A / B / X / Y", Placement(1f, 1f)) {
                 Diamond(
                     top = Face("X", KeyEvent.KEYCODE_BUTTON_X),
                     right = Face("A", KeyEvent.KEYCODE_BUTTON_A),
                     bottom = Face("B", KeyEvent.KEYCODE_BUTTON_B),
                     left = Face("Y", KeyEvent.KEYCODE_BUTTON_Y),
                     sink = sink,
-                    modifier = Modifier.align(Alignment.BottomEnd),
                 )
-                Shoulders(listOf(Face("L", KeyEvent.KEYCODE_BUTTON_L1)), listOf(Face("R", KeyEvent.KEYCODE_BUTTON_R1)), sink)
-                StartSelect(sink)
-            }
-            PadStyle.PSX -> {
-                DPad(sink, Modifier.align(Alignment.BottomStart))
+            },
+            shoulder("l", "L button", 0f, listOf(l1)),
+            shoulder("r", "R button", 1f, listOf(r1)),
+            startSelect,
+        )
+        PadStyle.PSX -> listOf(
+            dpad,
+            PadControl("face", "△ ○ ✕ □", Placement(1f, 1f)) {
                 Diamond(
                     top = Face("△", KeyEvent.KEYCODE_BUTTON_X),
                     right = Face("○", KeyEvent.KEYCODE_BUTTON_A),
                     bottom = Face("✕", KeyEvent.KEYCODE_BUTTON_B),
                     left = Face("□", KeyEvent.KEYCODE_BUTTON_Y),
                     sink = sink,
-                    modifier = Modifier.align(Alignment.BottomEnd),
                 )
-                Shoulders(
-                    listOf(Face("L2", KeyEvent.KEYCODE_BUTTON_L2), Face("L1", KeyEvent.KEYCODE_BUTTON_L1)),
-                    listOf(Face("R1", KeyEvent.KEYCODE_BUTTON_R1), Face("R2", KeyEvent.KEYCODE_BUTTON_R2)),
-                    sink,
-                )
-                StartSelect(sink)
+            },
+            shoulder("l", "L1 / L2", 0f, listOf(Face("L2", KeyEvent.KEYCODE_BUTTON_L2), Face("L1", KeyEvent.KEYCODE_BUTTON_L1))),
+            shoulder("r", "R1 / R2", 1f, listOf(Face("R1", KeyEvent.KEYCODE_BUTTON_R1), Face("R2", KeyEvent.KEYCODE_BUTTON_R2))),
+            startSelect,
+        )
+        // mupen64plus-next: A = RetroPad B, B = RetroPad Y, Z = L2, C buttons = right stick.
+        PadStyle.N64 -> listOf(
+            PadControl("stick", "Analog stick", Placement(0f, 1f)) { Stick(sink, GLRetroView.MOTION_SOURCE_ANALOG_LEFT) },
+            PadControl("face", "A / B", Placement(0.8f, 1f)) { N64AB(sink) },
+            PadControl("cbuttons", "C buttons", Placement(1f, 0.6f)) { CButtons(sink) },
+            shoulder("l", "L / Z", 0f, listOf(l1, Face("Z", KeyEvent.KEYCODE_BUTTON_L2))),
+            shoulder("r", "R button", 1f, listOf(r1)),
+            PadControl("startselect", "Start", Placement(0.5f, 1f)) { StartSelect(sink, showSelect = false) },
+        )
+    }
+}
+
+/** Full on-screen controller for a system, drawn over the game (or below it in portrait). */
+@Composable
+fun TouchPad(
+    style: PadStyle,
+    sink: PadSink,
+    modifier: Modifier = Modifier,
+    layout: PadLayout = emptyMap(),
+    editor: PadEditor? = null,
+) {
+    val look = LocalPadLook.current
+    val controls = remember(style, sink) { padControls(style, sink) }
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = if (editor != null) 1f else look.opacity }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        val areaW = constraints.maxWidth
+        val areaH = constraints.maxHeight
+        controls.forEach { control ->
+            val placement = layout[control.id] ?: control.default
+            if (!placement.hidden || editor != null) {
+                key(control.id) { PlacedControl(control, placement, areaW, areaH, editor) }
             }
-            PadStyle.N64 -> {
-                // mupen64plus-next: A = RetroPad B, B = RetroPad Y, Z = L2, C buttons = right stick.
-                Stick(sink, GLRetroView.MOTION_SOURCE_ANALOG_LEFT, Modifier.align(Alignment.BottomStart))
-                N64Right(sink, Modifier.align(Alignment.BottomEnd))
-                Shoulders(
-                    listOf(Face("L", KeyEvent.KEYCODE_BUTTON_L1), Face("Z", KeyEvent.KEYCODE_BUTTON_L2)),
-                    listOf(Face("R", KeyEvent.KEYCODE_BUTTON_R1)),
-                    sink,
-                )
-                StartSelect(sink, showSelect = false)
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PlacedControl(
+    control: PadControl,
+    placement: Placement,
+    areaW: Int,
+    areaH: Int,
+    editor: PadEditor?,
+) {
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val current by rememberUpdatedState(placement)
+    val currentEditor by rememberUpdatedState(editor)
+    val d = LocalDensity.current
+    Box(
+        Modifier
+            .align(BiasAlignment(placement.x * 2 - 1, placement.y * 2 - 1))
+            .onSizeChanged { size = it },
+    ) {
+        Box(Modifier.graphicsLayer { alpha = if (placement.hidden) 0.3f else 1f }) {
+            CompositionLocalProvider(LocalDensity provides Density(d.density * placement.scale, d.fontScale)) {
+                control.content()
             }
+        }
+        if (editor != null) {
+            val selected = editor.selected == control.id
+            val shape = RoundedCornerShape(10.dp)
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(if (selected) Bd.Flame.copy(alpha = 0.2f) else Color.Transparent, shape)
+                    .border(if (selected) 3.dp else 1.5.dp, if (selected) Bd.Flame else Color.White.copy(alpha = 0.7f), shape)
+                    .pointerInput(control.id) {
+                        detectTapGestures { currentEditor?.onSelect(control.id) }
+                    }
+                    .pointerInput(control.id, areaW, areaH) {
+                        detectDragGestures(onDragStart = { currentEditor?.onSelect(control.id) }) { change, drag ->
+                            change.consume()
+                            val p = current
+                            val freeW = (areaW - size.width).coerceAtLeast(1)
+                            val freeH = (areaH - size.height).coerceAtLeast(1)
+                            currentEditor?.onChange(
+                                control.id,
+                                p.copy(
+                                    x = (p.x + drag.x / freeW).coerceIn(0f, 1f),
+                                    y = (p.y + drag.y / freeH).coerceIn(0f, 1f),
+                                ),
+                            )
+                        }
+                    },
+            )
+            Text(
+                if (placement.hidden) "${control.label} · hidden" else control.label,
+                color = Color.White,
+                fontSize = 10.sp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            )
         }
     }
 }
@@ -148,6 +264,7 @@ private fun PadButton(
     var pressed by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val vibrate = LocalPadLook.current.haptics
+    val currentOnChange by rememberUpdatedState(onChange)
     Box(
         Modifier
             .size(width = width, height = size)
@@ -159,18 +276,18 @@ private fun PadButton(
                     awaitFirstDown(requireUnconsumed = false)
                     pressed = true
                     if (vibrate) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onChange(true)
+                    currentOnChange(true)
                     do {
                         val event = awaitPointerEvent()
                         event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                     pressed = false
-                    onChange(false)
+                    currentOnChange(false)
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.material3.Text(label, color = Label, fontSize = fontSize.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Label, fontSize = fontSize.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -180,16 +297,16 @@ private fun KeyButton(face: Face, sink: PadSink, size: Dp = 60.dp, shape: Shape 
 }
 
 @Composable
-private fun TwoButtons(b: Face, a: Face, sink: PadSink, modifier: Modifier) {
-    Box(modifier.size(width = 170.dp, height = 130.dp)) {
+private fun TwoButtons(b: Face, a: Face, sink: PadSink) {
+    Box(Modifier.size(width = 170.dp, height = 130.dp)) {
         Box(Modifier.align(Alignment.BottomStart)) { KeyButton(b, sink, 68.dp) }
         Box(Modifier.align(Alignment.TopEnd)) { KeyButton(a, sink, 68.dp) }
     }
 }
 
 @Composable
-private fun Diamond(top: Face, right: Face, bottom: Face, left: Face, sink: PadSink, modifier: Modifier) {
-    Box(modifier.size(168.dp)) {
+private fun Diamond(top: Face, right: Face, bottom: Face, left: Face, sink: PadSink) {
+    Box(Modifier.size(168.dp)) {
         Box(Modifier.align(Alignment.TopCenter)) { KeyButton(top, sink, 56.dp) }
         Box(Modifier.align(Alignment.CenterEnd)) { KeyButton(right, sink, 56.dp) }
         Box(Modifier.align(Alignment.BottomCenter)) { KeyButton(bottom, sink, 56.dp) }
@@ -198,20 +315,17 @@ private fun Diamond(top: Face, right: Face, bottom: Face, left: Face, sink: PadS
 }
 
 @Composable
-private fun BoxScope.Shoulders(left: List<Face>, right: List<Face>, sink: PadSink) {
+private fun ShoulderRow(faces: List<Face>, sink: PadSink) {
     val shape = RoundedCornerShape(14.dp)
-    Row(Modifier.align(Alignment.TopStart), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        left.forEach { KeyButton(it, sink, size = 42.dp, shape = shape, width = 84.dp, fontSize = 15) }
-    }
-    Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        right.forEach { KeyButton(it, sink, size = 42.dp, shape = shape, width = 84.dp, fontSize = 15) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        faces.forEach { KeyButton(it, sink, size = 42.dp, shape = shape, width = 84.dp, fontSize = 15) }
     }
 }
 
 @Composable
-private fun BoxScope.StartSelect(sink: PadSink, showSelect: Boolean = true) {
+private fun StartSelect(sink: PadSink, showSelect: Boolean = true) {
     val shape = RoundedCornerShape(50)
-    Row(Modifier.align(Alignment.BottomCenter), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (showSelect) KeyButton(Face("SELECT", KeyEvent.KEYCODE_BUTTON_SELECT), sink, size = 30.dp, shape = shape, width = 74.dp, fontSize = 10)
         KeyButton(Face("START", KeyEvent.KEYCODE_BUTTON_START), sink, size = 30.dp, shape = shape, width = 74.dp, fontSize = 10)
     }
@@ -219,12 +333,12 @@ private fun BoxScope.StartSelect(sink: PadSink, showSelect: Boolean = true) {
 
 /** 8-way d-pad: one finger, slide to change direction. */
 @Composable
-private fun DPad(sink: PadSink, modifier: Modifier, size: Dp = 160.dp) {
+private fun DPad(sink: PadSink, size: Dp = 160.dp) {
     var dir by remember { mutableStateOf(IntOffset(0, 0)) }
     val haptics = LocalHapticFeedback.current
     val vibrate = LocalPadLook.current.haptics
     Box(
-        modifier
+        Modifier
             .size(size)
             .pointerInput(Unit) {
                 fun update(pos: Offset) {
@@ -275,10 +389,10 @@ private fun DPad(sink: PadSink, modifier: Modifier, size: Dp = 160.dp) {
 
 /** Analog stick (N64). Sends -1..1 on both axes. */
 @Composable
-private fun Stick(sink: PadSink, source: Int, modifier: Modifier, size: Dp = 160.dp) {
+private fun Stick(sink: PadSink, source: Int, size: Dp = 160.dp) {
     var knob by remember { mutableStateOf(Offset.Zero) }
     Box(
-        modifier
+        Modifier
             .size(size)
             .clip(CircleShape)
             .background(Fill)
@@ -319,33 +433,31 @@ private fun Stick(sink: PadSink, source: Int, modifier: Modifier, size: Dp = 160
     }
 }
 
-/** N64 right side: big A and B plus the four C buttons (sent as the right stick). */
 @Composable
-private fun N64Right(sink: PadSink, modifier: Modifier) {
+private fun N64AB(sink: PadSink) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        KeyButton(Face("B", KeyEvent.KEYCODE_BUTTON_Y), sink, 58.dp)
+        Spacer(Modifier.height(10.dp))
+        Row {
+            Spacer(Modifier.width(30.dp))
+            KeyButton(Face("A", KeyEvent.KEYCODE_BUTTON_B), sink, 66.dp)
+        }
+    }
+}
+
+/** The four N64 C buttons, sent as the right stick. */
+@Composable
+private fun CButtons(sink: PadSink) {
     var c by remember { mutableStateOf(IntOffset(0, 0)) }
     fun setC(x: Int, y: Int, pressed: Boolean) {
         c = if (pressed) IntOffset(if (x != 0) x else c.x, if (y != 0) y else c.y)
         else IntOffset(if (x != 0 && c.x == x) 0 else c.x, if (y != 0 && c.y == y) 0 else c.y)
         sink.motion(GLRetroView.MOTION_SOURCE_ANALOG_RIGHT, c.x.toFloat(), c.y.toFloat())
     }
-    Row(modifier, verticalAlignment = Alignment.Bottom) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            KeyButton(Face("B", KeyEvent.KEYCODE_BUTTON_Y), sink, 58.dp)
-            Spacer(Modifier.height(10.dp))
-            Row {
-                Spacer(Modifier.width(30.dp))
-                KeyButton(Face("A", KeyEvent.KEYCODE_BUTTON_B), sink, 66.dp)
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.size(130.dp)) {
-            Box(Modifier.align(Alignment.TopCenter)) { PadButton("C▲", 42.dp, fontSize = 12) { setC(0, -1, it) } }
-            Box(Modifier.align(Alignment.BottomCenter)) { PadButton("C▼", 42.dp, fontSize = 12) { setC(0, 1, it) } }
-            Box(Modifier.align(Alignment.CenterStart)) { PadButton("C◀", 42.dp, fontSize = 12) { setC(-1, 0, it) } }
-            Box(Modifier.align(Alignment.CenterEnd)) { PadButton("C▶", 42.dp, fontSize = 12) { setC(1, 0, it) } }
-        }
+    Box(Modifier.size(130.dp)) {
+        Box(Modifier.align(Alignment.TopCenter)) { PadButton("C▲", 42.dp, fontSize = 12) { setC(0, -1, it) } }
+        Box(Modifier.align(Alignment.BottomCenter)) { PadButton("C▼", 42.dp, fontSize = 12) { setC(0, 1, it) } }
+        Box(Modifier.align(Alignment.CenterStart)) { PadButton("C◀", 42.dp, fontSize = 12) { setC(-1, 0, it) } }
+        Box(Modifier.align(Alignment.CenterEnd)) { PadButton("C▶", 42.dp, fontSize = 12) { setC(1, 0, it) } }
     }
 }
-
-@Suppress("unused")
-private fun near(a: Float, b: Float) = abs(a - b) < 0.001f

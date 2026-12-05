@@ -1,6 +1,8 @@
 package com.burningdisk.app.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.burningdisk.app.patch.Patcher
@@ -30,6 +32,7 @@ class Library private constructor(private val context: Context) {
     val savesDir = File(root, "saves").apply { mkdirs() }
     val statesDir = File(root, "states").apply { mkdirs() }
     val systemDir = File(root, "system").apply { mkdirs() }
+    private val coversDir = File(root, "covers").apply { mkdirs() }
 
     private val mutex = Mutex()
     private val _data = MutableStateFlow(load())
@@ -137,6 +140,7 @@ class Library private constructor(private val context: Context) {
         patch: ByteArray,
         title: String,
         tags: List<String>,
+        description: String? = null,
     ): Game = withContext(Dispatchers.IO) {
         val system = base.system ?: GameSystem.GBA
         val ext = base.fileName.ext().ifEmpty { system.extensions.first() }
@@ -157,6 +161,7 @@ class Library private constructor(private val context: Context) {
             isHack = true,
             baseGame = base.knownAs ?: prettyTitle(base.fileName),
             tags = tags,
+            description = description,
         )
         update { it.copy(games = it.games + game) }
         game
@@ -183,7 +188,32 @@ class Library private constructor(private val context: Context) {
         if (folder != null && folder.parentFile == romsDir) folder.deleteRecursively()
         File(savesDir, "$id.srm").delete()
         File(statesDir, "$id.state").delete()
+        File(statesDir, "$id.resume.state").delete()
+        game.coverPath?.let { File(it).delete() }
+        ControlLayouts.get(context).forgetGame(id)
         update { d -> d.copy(games = d.games.filterNot { it.id == id }) }
+    }
+
+    /** Uses a picked picture as the game's box art (scaled down and stored privately). */
+    suspend fun setCover(id: String, uri: Uri) = withContext(Dispatchers.IO) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1400) sample *= 2
+        val bitmap = context.contentResolver.openInputStream(uri)!!.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: throw IllegalArgumentException("That file isn't a picture BurningDisk can open.")
+        // A new file name each time, so the home screen reloads it.
+        game(id)?.coverPath?.let { File(it).delete() }
+        val file = File(coversDir, "${id}_${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        bitmap.recycle()
+        update { d -> d.copy(games = d.games.map { if (it.id == id) it.copy(coverPath = file.absolutePath) else it }) }
+    }
+
+    suspend fun removeCover(id: String) = withContext(Dispatchers.IO) {
+        game(id)?.coverPath?.let { File(it).delete() }
+        update { d -> d.copy(games = d.games.map { if (it.id == id) it.copy(coverPath = null) else it }) }
     }
 
     fun sramFile(id: String) = File(savesDir, "$id.srm")

@@ -3,6 +3,8 @@ package com.burningdisk.app.ui.home
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -58,6 +60,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.input.pointer.pointerInput
+import com.burningdisk.app.data.blurb
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -143,6 +151,23 @@ fun HomeScreen(
 
     val settings by remember { SettingsStore.get(context) }.state.collectAsState()
     val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+
+    // Portrait shelf: one page per game, then "Add games". Kept in step with [focused].
+    fun pageFor(f: Int) = if (f == 0) games.size else f - 1
+    val pager = rememberPagerState(initialPage = pageFor(focused)) { games.size + 1 }
+    LaunchedEffect(portrait, games.size) {
+        if (!portrait) return@LaunchedEffect
+        pager.scrollToPage(pageFor(focused)) // keep the game picked in landscape
+        snapshotFlow { pager.currentPage }.collect { page ->
+            focused = if (page < games.size) page + 1 else 0
+        }
+    }
+    LaunchedEffect(focused, games.size, portrait) {
+        if (!portrait) return@LaunchedEffect
+        val target = pageFor(focused)
+        if (pager.currentPage != target) pager.animateScrollToPage(target)
+    }
+
     val tint by animateColorAsState(focusedGame?.system?.accent ?: Bd.Ember, tween(600), label = "tint")
 
     AppBackground(
@@ -166,15 +191,26 @@ fun HomeScreen(
                 }
             },
     ) {
-        Column(
+        if (portrait) {
+            PortraitHome(
+                games = games,
+                pager = pager,
+                topBar = { TopBar(onDiscover, onPatch, onBaseRoms, onSettings, showClock = settings.showClock) },
+                onPlay = onPlay,
+                onOptions = { optionsFor = it },
+                onImport = { importGames() },
+                onPatch = onPatch,
+                onDiscover = onDiscover,
+            )
+        } else Column(
             Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = if (portrait) 16.dp else 28.dp, vertical = 14.dp),
+                .padding(horizontal = 28.dp, vertical = 14.dp),
         ) {
             TopBar(onDiscover, onPatch, onBaseRoms, onSettings, showClock = settings.showClock)
-            Spacer(Modifier.height(if (portrait) 28.dp else 18.dp))
+            Spacer(Modifier.height(18.dp))
 
             // ------------------------------------------------ the tile row
             LazyRow(
@@ -209,7 +245,7 @@ fun HomeScreen(
                         title = game.title,
                         subtitle = game.system.fullName,
                     ) { size ->
-                        GameArt(game.title, game.system, game.isHack, Modifier.size(size), focused = isFocused)
+                        GameArt(game.title, game.system, game.isHack, Modifier.size(size), focused = isFocused, coverPath = game.coverPath)
                     }
                 }
             }
@@ -217,13 +253,26 @@ fun HomeScreen(
             Spacer(Modifier.height(10.dp))
 
             // ------------------------------------------------ actions + info
+            // Swipe left or right anywhere down here to move between games.
+            var swipe by remember { mutableFloatStateOf(0f) }
+            Column(
+                Modifier.pointerInput(games.size) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { swipe = 0f },
+                        onDragEnd = {
+                            if (swipe < -60f) focused = minOf(games.size, focused + 1)
+                            if (swipe > 60f) focused = maxOf(0, focused - 1)
+                        },
+                    ) { _, dx -> swipe += dx }
+                },
+            ) {
             if (focusedGame != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     PillButton("Start", Icons.Filled.PlayArrow, primary = true) { onPlay(focusedGame) }
                     PillButton("Options", Icons.Filled.MoreHoriz) { optionsFor = focusedGame }
                 }
                 Spacer(Modifier.height(12.dp))
-                InfoCards(focusedGame, stacked = portrait)
+                InfoCards(focusedGame, stacked = false)
             } else {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton("Import games", Icons.Filled.Add, primary = true) { importGames() }
@@ -242,16 +291,26 @@ fun HomeScreen(
                     )
                 }
             }
+            }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 
-    optionsFor?.let { game ->
+    optionsFor?.let { picked ->
+        // Read the live copy so a new box art shows up straight away in the dialog.
+        val game = data.games.firstOrNull { it.id == picked.id } ?: picked
         GameOptionsDialog(
             game = game,
             onDismiss = { optionsFor = null },
-            onSave = { updated -> scope.launch { library.updateGame(updated) }; optionsFor = null },
+            onSave = { updated -> scope.launch { library.updateGame(updated.copy(coverPath = game.coverPath)) }; optionsFor = null },
             onDelete = { scope.launch { library.deleteGame(game.id) }; optionsFor = null },
+            onCover = { uri ->
+                scope.launch {
+                    runCatching { library.setCover(game.id, uri) }
+                        .onFailure { snackbar.showSnackbar(it.message ?: "Couldn't use that picture.") }
+                }
+            },
+            onRemoveCover = { scope.launch { library.removeCover(game.id) } },
         )
     }
 }
@@ -341,7 +400,7 @@ private fun Tile(
 }
 
 @Composable
-private fun PillButton(label: String, icon: ImageVector, primary: Boolean = false, onClick: () -> Unit) {
+internal fun PillButton(label: String, icon: ImageVector, primary: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
@@ -383,6 +442,8 @@ private fun AboutCard(game: Game) {
         if (game.isHack) {
             Text("ROM hack of ${game.baseGame ?: "unknown base"}", color = Bd.Muted, fontSize = 12.sp)
         }
+        Spacer(Modifier.height(4.dp))
+        Text(game.blurb(), color = Bd.Muted, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -421,20 +482,42 @@ private fun ActivityCard(game: Game) {
 }
 
 @Composable
-private fun GameOptionsDialog(game: Game, onDismiss: () -> Unit, onSave: (Game) -> Unit, onDelete: () -> Unit) {
+private fun GameOptionsDialog(
+    game: Game,
+    onDismiss: () -> Unit,
+    onSave: (Game) -> Unit,
+    onDelete: () -> Unit,
+    onCover: (Uri) -> Unit,
+    onRemoveCover: () -> Unit,
+) {
     var title by remember { mutableStateOf(game.title) }
     var tags by remember { mutableStateOf(game.tags.joinToString(", ")) }
+    var description by remember { mutableStateOf(game.description ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onCover(uri)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (confirmDelete) "Delete ${game.title}?" else "Game options") },
         text = {
             if (confirmDelete) {
-                Text("This removes the game, its save file and save state from BurningDisk.")
+                Text("This removes the game, its save file and save states from BurningDisk.")
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
+                    OutlinedTextField(description, { description = it }, label = { Text("Description") }, minLines = 2, maxLines = 5)
                     OutlinedTextField(tags, { tags = it }, label = { Text("Tags (comma separated)") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GameArt(game.title, game.system, game.isHack, Modifier.size(56.dp), coverPath = game.coverPath)
+                        TextButton(onClick = {
+                            coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }) { Text(if (game.coverPath == null) "Set box art" else "Change box art") }
+                        if (game.coverPath != null) TextButton(onClick = onRemoveCover) { Text("Remove") }
+                    }
                 }
             }
         },
@@ -445,6 +528,7 @@ private fun GameOptionsDialog(game: Game, onDismiss: () -> Unit, onSave: (Game) 
                     game.copy(
                         title = title.trim().ifEmpty { game.title },
                         tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                        description = description.trim().ifEmpty { null },
                     ),
                 )
             }) { Text("Save") }
@@ -456,13 +540,13 @@ private fun GameOptionsDialog(game: Game, onDismiss: () -> Unit, onSave: (Game) 
     )
 }
 
-private fun formatPlayTime(seconds: Long): String = when {
+internal fun formatPlayTime(seconds: Long): String = when {
     seconds < 60 -> "Under a minute played"
     seconds < 3600 -> "${seconds / 60} min played"
     else -> "%.1f h played".format(seconds / 3600.0)
 }
 
-private fun relative(ts: Long): String {
+internal fun relative(ts: Long): String {
     val mins = (System.currentTimeMillis() - ts) / 60_000
     return when {
         mins < 1 -> "just now"

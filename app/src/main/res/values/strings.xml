@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">BurningDisk</string>
     <color name="bd_background">#FF12060A</color>
-    <color name="bd_icon_bg">#FFB3121C</color>
+    <color name="bd_icon_bg">#FF1A0A0E</color>
 </resources>
