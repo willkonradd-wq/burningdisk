@@ -18,8 +18,7 @@ data class PatchInfo(
 
 /**
  * Applies ROM hack patches. Supports IPS, UPS and BPS, which cover almost
- * every GB/GBA/SNES/N64 hack. xdelta (used by many DS hacks) is detected and
- * reported as not yet supported.
+ * every GB/GBA/SNES/N64 hack, plus xdelta (VCDIFF), which most DS hacks use.
  */
 object Patcher {
 
@@ -43,7 +42,7 @@ object Patcher {
                 val srcCrc = readLe32(patch, patch.size - 12)
                 PatchInfo(detect(patch)!!, Checksums.crc32Hex(srcCrc), src, dst)
             }
-            null -> throw PatchException("This file isn't a patch BurningDisk recognises (IPS, UPS or BPS).")
+            null -> throw PatchException("This file isn't a patch BurningDisk recognises (IPS, UPS, BPS or xdelta).")
         }
     }
 
@@ -64,10 +63,26 @@ object Patcher {
                 applyBps(source, patch)
             }
         }
-        PatchFormat.XDELTA -> throw PatchException(
-            "xdelta patches aren't supported yet. They're coming in a later build.",
-        )
-        null -> throw PatchException("This file isn't a patch BurningDisk recognises (IPS, UPS or BPS).")
+        PatchFormat.XDELTA -> ArrayTarget().also { Xdelta.apply(ArraySource(source), patch, it) }.bytes()
+        null -> throw PatchException("This file isn't a patch BurningDisk recognises (IPS, UPS, BPS or xdelta).")
+    }
+
+    /**
+     * Patches straight from file to file. xdelta streams through a memory-mapped
+     * base ROM so large DS games don't run the phone out of memory.
+     */
+    fun applyToFile(sourceFile: java.io.File, patch: ByteArray, outFile: java.io.File) {
+        try {
+            if (detect(patch) == PatchFormat.XDELTA) {
+                FileSource(sourceFile).use { src -> FileTarget(outFile).use { dst -> Xdelta.apply(src, patch, dst) } }
+            } else {
+                outFile.writeBytes(apply(sourceFile.readBytes(), patch))
+            }
+        } catch (e: Throwable) {
+            outFile.delete()
+            if (e is OutOfMemoryError) throw PatchException("Not enough memory to patch a ROM this size.")
+            throw e
+        }
     }
 
     // ---------------------------------------------------------------- IPS

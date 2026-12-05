@@ -8,7 +8,13 @@
     "author": "Skeli",
     "status": "Complete",
     "summary": "A full new adventure in the Borrius region with a long story, side quests and adjustable difficulty. One of the biggest FireRed hacks ever made.",
-    "tags": ["New region", "Mega Evolution", "Physical/Special split", "Difficulty modes", "Many generations"]
+    "tags": [
+      "New region",
+      "Mega Evolution",
+      "Physical/Special split",
+      "Difficulty modes",
+      "Many generations"
+    ]
   },
   {
     "id": "radical-red",
@@ -19,7 +25,12 @@
     "author": "soupercell",
     "status": "Updated regularly",
     "summary": "Kanto rebuilt as a hard, competitive-style challenge with modern battle mechanics and quality-of-life features.",
-    "tags": ["Hard mode", "Modern mechanics", "Kanto", "Quality of life"]
+    "tags": [
+      "Hard mode",
+      "Modern mechanics",
+      "Kanto",
+      "Quality of life"
+    ]
   },
   {
     "id": "gaia",
@@ -30,7 +41,11 @@
     "author": "Spherical Ice",
     "status": "Complete",
     "summary": "A polished story hack with a brand-new region, new characters and updated mechanics.",
-    "tags": ["New region", "Story", "Physical/Special split"]
+    "tags": [
+      "New region",
+      "Story",
+      "Physical/Special split"
+    ]
   },
   {
     "id": "emerald-rogue",
@@ -41,7 +56,11 @@
     "author": "Pokabbie",
     "status": "Updated regularly",
     "summary": "Turns Emerald into a roguelike: every run is a fresh route through Hoenn with random encounters and rewards.",
-    "tags": ["Roguelike", "Replayable", "Hoenn"]
+    "tags": [
+      "Roguelike",
+      "Replayable",
+      "Hoenn"
+    ]
   },
   {
     "id": "inclement-emerald",
@@ -52,7 +71,11 @@
     "author": "BLAx501!",
     "status": "Complete",
     "summary": "A tougher take on Emerald with smarter trainers, wider Pokémon availability and modern features.",
-    "tags": ["Hard mode", "Hoenn", "Modern mechanics"]
+    "tags": [
+      "Hard mode",
+      "Hoenn",
+      "Modern mechanics"
+    ]
   },
   {
     "id": "crystal-clear",
@@ -63,7 +86,12 @@
     "author": "ShockSlayer",
     "status": "Complete",
     "summary": "An open-world Crystal: pick any starter, travel Johto and Kanto in any order, and the game scales with you.",
-    "tags": ["Open world", "Any starter", "Johto", "Kanto"]
+    "tags": [
+      "Open world",
+      "Any starter",
+      "Johto",
+      "Kanto"
+    ]
   },
   {
     "id": "renegade-platinum",
@@ -73,8 +101,45 @@
     "baseGame": "Pokémon Platinum (USA)",
     "author": "Drayano",
     "status": "Complete",
-    "summary": "A harder, rebalanced Platinum with all 493 Pokémon obtainable. Distributed as an xdelta patch, which BurningDisk will support in a later build.",
-    "tags": ["Hard mode", "Rebalanced", "Sinnoh", "xdelta"]
+    "summary": "A harder, rebalanced Platinum with all 493 Pokémon obtainable, better movesets and tougher trainers. Distributed as an xdelta patch.",
+    "tags": [
+      "Hard mode",
+      "Rebalanced",
+      "Sinnoh",
+      "xdelta"
+    ]
+  },
+  {
+    "id": "sacred-gold",
+    "name": "Pokémon Sacred Gold",
+    "franchise": "Pokémon",
+    "system": "NDS",
+    "baseGame": "Pokémon HeartGold (USA)",
+    "author": "Drayano",
+    "status": "Complete",
+    "summary": "A tougher HeartGold with every Pokémon available, upgraded trainers and modernised movesets. Its twin, Storm Silver, does the same for SoulSilver.",
+    "tags": [
+      "Hard mode",
+      "Rebalanced",
+      "Johto",
+      "xdelta"
+    ]
+  },
+  {
+    "id": "blaze-black-2-redux",
+    "name": "Pokémon Blaze Black 2 Redux",
+    "franchise": "Pokémon",
+    "system": "NDS",
+    "baseGame": "Pokémon Black 2 (USA)",
+    "author": "Drayano",
+    "status": "Complete",
+    "summary": "A difficulty and variety overhaul of Black 2 with far more Pokémon to catch and smarter battles. Volt White 2 Redux is the White 2 version.",
+    "tags": [
+      "Hard mode",
+      "Rebalanced",
+      "Unova",
+      "xdelta"
+    ]
   },
   {
     "id": "parallel-worlds",
@@ -85,7 +150,11 @@
     "author": "Parallel Worlds team",
     "status": "Complete",
     "summary": "A complete, very difficult new quest built on A Link to the Past, with a new overworld and dungeons.",
-    "tags": ["New quest", "Hard mode", "New dungeons"]
+    "tags": [
+      "New quest",
+      "Hard mode",
+      "New dungeons"
+    ]
   },
   {
     "id": "alttp-rando",
@@ -96,7 +165,11 @@
     "author": "ALttPR community",
     "status": "Randomizer",
     "summary": "Shuffles items across Hyrule so every run is a new puzzle. Seeds are generated on the randomizer's website as a BPS patch.",
-    "tags": ["Randomizer", "Replayable", "Speedrun"]
+    "tags": [
+      "Randomizer",
+      "Replayable",
+      "Speedrun"
+    ]
   },
   {
     "id": "oot-rando",
@@ -107,7 +180,11 @@
     "author": "OoTR community",
     "status": "Randomizer",
     "summary": "Randomises item locations in Ocarina of Time for endless replays. Generate a seed on the randomizer's website.",
-    "tags": ["Randomizer", "Replayable", "3D"]
+    "tags": [
+      "Randomizer",
+      "Replayable",
+      "3D"
+    ]
   },
   {
     "id": "minish-rando",
@@ -118,6 +195,9 @@
     "author": "Minish Cap randomizer team",
     "status": "Randomizer",
     "summary": "Shuffles items and progression in The Minish Cap for a fresh run each time.",
-    "tags": ["Randomizer", "Replayable"]
+    "tags": [
+      "Randomizer",
+      "Replayable"
+    ]
   }
 ]

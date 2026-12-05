@@ -47,6 +47,38 @@ jobs:
           for c in $CORES; do cp lemuroid_core_$c/src/main/jniLibs/arm64-v8a/*.so ../app/src/main/jniLibs/arm64-v8a/; done
           ls -la ../app/src/main/jniLibs/arm64-v8a
 
+      - name: Generate xdelta test patches with the real xdelta3 tool
+        run: |
+          sudo apt-get install -y -q xdelta3 > /dev/null
+          xdelta3 -V 2>&1 | head -1 || true
+          D=app/src/test/resources/xdelta
+          mkdir -p "$D" && cd "$D"
+          python3 - <<'PY'
+          import random
+          r = random.Random(42)
+          src = bytearray(r.getrandbits(8) for _ in range(400_000))
+          tgt = bytearray(src)
+          for _ in range(300):                      # scattered byte edits
+              tgt[r.randrange(len(tgt))] = r.getrandbits(8)
+          tgt[50_000:50_000] = bytes(r.getrandbits(8) for _ in range(7_000))   # insertion
+          del tgt[200_000:230_000]                                              # deletion
+          tgt += src[10_000:60_000]                                             # moved block
+          tgt += bytes([0x33]) * 5_000                                          # run
+          tgt += bytes(r.getrandbits(8) for _ in range(30_000))                 # new data
+          open("src.bin", "wb").write(src)
+          open("tgt.bin", "wb").write(tgt)
+          PY
+          xdelta3 -e -f -S none -s src.bin tgt.bin none.xdelta
+          xdelta3 -e -f -s src.bin tgt.bin default.xdelta
+          xdelta3 -e -f -S none -n -s src.bin tgt.bin no-checksum.xdelta
+          xdelta3 -e -f -S none -W 16384 -s src.bin tgt.bin small-windows.xdelta
+          xdelta3 -e -f -9 -S none -s src.bin tgt.bin level9.xdelta
+          xdelta3 -e -f -S lzma -s src.bin tgt.bin lzma.xdelta || echo "xdelta3 here has no lzma"
+          xdelta3 -e -f -S lzma -W 16384 -s src.bin tgt.bin lzma-small-windows.xdelta || true
+          xdelta3 -e -f -S djw -s src.bin tgt.bin djw.xdelta || true
+          for f in *.xdelta; do [ -s "$f" ] || rm -f "$f"; done
+          ls -la
+
       - name: Test and build
         run: |
           set -o pipefail
@@ -102,6 +134,12 @@ jobs:
             --notes "Download **$APK** below and open it on your Android phone to install or update. Built from ${TARGET:0:7}."
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             URL=$(gh release view "$TAG" --json url --jq .url)
-            gh pr comment ${{ github.event.pull_request.number }} --body "### ✅ Build #${{ github.run_number }} passed
-          APK ready to install: $URL"
+            {
+              echo "### ✅ Build #${{ github.run_number }} passed"
+              echo "APK ready to install: $URL"
+              echo
+              grep -ho "XDELTA-VECTOR.*" build.log | sed 's/^XDELTA-VECTOR /- xdelta3 check: /' || true
+              echo "- unit tests passed: $(grep -cE "Test > .* PASSED" build.log)"
+            } > ok.md
+            gh pr comment ${{ github.event.pull_request.number }} --body-file ok.md
           fi

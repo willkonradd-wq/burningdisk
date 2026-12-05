@@ -63,6 +63,7 @@ android {
         unitTests.all {
             it.testLogging {
                 events("passed", "failed")
+                showStandardStreams = true
                 exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             }
         }
@@ -90,6 +91,9 @@ dependencies {
 
     // Libretro frontend library (also powers Lemuroid).
     implementation("com.github.Swordfish90:LibretroDroid:0.14.0")
+
+    // xz/LZMA decoder for xdelta patches that use LZMA secondary compression.
+    implementation("org.tukaani:xz:1.9")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -138,14 +138,17 @@ class Library private constructor(private val context: Context) {
         title: String,
         tags: List<String>,
     ): Game = withContext(Dispatchers.IO) {
-        val source = File(base.path).readBytes()
-        val output = Patcher.apply(source, patch)
         val system = base.system ?: GameSystem.GBA
         val ext = base.fileName.ext().ifEmpty { system.extensions.first() }
         val folder = File(romsDir, UUID.randomUUID().toString()).apply { mkdirs() }
         val safeName = title.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().ifEmpty { "hack" }
         val file = File(folder, "$safeName.$ext")
-        file.writeBytes(output)
+        try {
+            Patcher.applyToFile(File(base.path), patch, file)
+        } catch (e: Throwable) {
+            folder.deleteRecursively()
+            throw e
+        }
         val game = Game(
             id = UUID.randomUUID().toString(),
             title = title,

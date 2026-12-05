@@ -100,9 +100,6 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                 info = parsed
                 patchName = library.displayName(uri)
                 if (title.isBlank()) title = Library.prettyTitle(patchName!!)
-                if (parsed.format == PatchFormat.XDELTA) {
-                    error = "This is an xdelta patch. BurningDisk can't apply those yet; support is planned for a later build."
-                }
             }.onFailure { error = it.message ?: "Couldn't read that patch." }
         }
     }
@@ -139,9 +136,9 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
 
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
                 // ---------- Step 1: patch
-                Step(1, "Patch file", done = info != null && info?.format != PatchFormat.XDELTA, modifier = Modifier.weight(1f)) {
+                Step(1, "Patch file", done = info != null, modifier = Modifier.weight(1f)) {
                     Text(
-                        "Choose the .ips, .ups or .bps file from the hack's official page.",
+                        "Choose the .ips, .ups, .bps or .xdelta file from the hack's official page.",
                         color = Bd.Muted, fontSize = 13.sp,
                     )
                     Spacer(Modifier.height(8.dp))
@@ -156,6 +153,7 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                                 buildString {
                                     append("${i.format.label} patch")
                                     i.requiredSourceCrc?.let { c -> append(" · needs base CRC32 $c") }
+                                    if (i.format == PatchFormat.XDELTA) append(" · checked against the base while patching")
                                 },
                                 color = Bd.Muted, fontSize = 12.sp,
                             )
@@ -196,7 +194,7 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                     OutlinedTextField(tags, { tags = it }, label = { Text("Tags (comma separated)") }, singleLine = true, modifier = Modifier.weight(1.4f))
                 }
                 Spacer(Modifier.height(12.dp))
-                val ready = patchBytes != null && base != null && info?.format != PatchFormat.XDELTA && title.isNotBlank() && !busy
+                val ready = patchBytes != null && base != null && title.isNotBlank() && !busy
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Pill("Create hack", Icons.Filled.AutoFixHigh, primary = true, enabled = ready) {
                         busy = true
@@ -216,6 +214,8 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                     if (busy) {
                         Spacer(Modifier.width(12.dp))
                         CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Patching… DS games can take a minute.", color = Bd.Muted, fontSize = 12.sp)
                     }
                 }
             }
