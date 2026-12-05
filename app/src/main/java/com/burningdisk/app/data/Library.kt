@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.burningdisk.app.patch.PatchException
 import com.burningdisk.app.patch.Patcher
 import java.io.File
 import java.util.UUID
@@ -62,67 +63,152 @@ class Library private constructor(private val context: Context) {
 
     data class ImportResult(val added: List<Game>, val skipped: List<String>)
 
+    private val stagingRoot = File(context.cacheDir, "staging")
+
     /**
-     * Copies picked files into the library. Files that share a folder name
-     * (like a .cue and its .bin tracks) are kept together.
+     * Copies (or, for .zip/.7z, extracts) picked files into a private staging
+     * folder. Same filesystem as the library, so moving them later is instant.
      */
-    suspend fun importGames(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
-        val named = uris.map { it to displayName(it) }
-        val primaries = named.filter { (_, name) -> GameSystem.forExtension(name.ext()) != null }
-        val skipped = named.filter { (_, name) ->
-            GameSystem.forExtension(name.ext()) == null && !GameSystem.isCompanion(name.ext())
-        }.map { it.second }
-
-        val added = mutableListOf<Game>()
-        fun newGame(name: String, folder: File) = Game(
-            id = UUID.randomUUID().toString(),
-            title = prettyTitle(name),
-            system = GameSystem.forExtension(name.ext())!!,
-            path = File(folder, name).absolutePath,
-        )
-
-        val playlists = primaries.filter { it.second.ext() in listOf("m3u", "cue") }
-        if (playlists.isNotEmpty()) {
-            // A disc set (.cue + .bin tracks, or .m3u + discs): keep every file
-            // in one folder and add only the playlist entry.
-            val folder = File(romsDir, UUID.randomUUID().toString()).apply { mkdirs() }
-            named.forEach { (uri, name) -> copyUri(uri, File(folder, name)) }
-            val entry = playlists.firstOrNull { it.second.ext() == "m3u" } ?: playlists.first()
-            added += newGame(entry.second, folder)
-        } else {
-            // Separate games: one folder each, so deleting one never touches another.
-            primaries.forEach { (uri, name) ->
-                val folder = File(romsDir, UUID.randomUUID().toString()).apply { mkdirs() }
-                copyUri(uri, File(folder, name))
-                added += newGame(name, folder)
+    private fun stage(uris: List<Uri>, accept: (String) -> Boolean): Pair<File, List<File>> {
+        val dir = File(stagingRoot, UUID.randomUUID().toString()).apply { mkdirs() }
+        val files = mutableListOf<File>()
+        for (uri in uris) {
+            val name = displayName(uri)
+            if (Archives.kind(name) != null) {
+                var temp: File? = null
+                try {
+                    files += Archives.extract(
+                        name,
+                        open = { context.contentResolver.openInputStream(uri)!! },
+                        archiveFile = { File(dir, ".archive_$name").also { copyUri(uri, it); temp = it } },
+                        dir = dir,
+                        accept = accept,
+                    )
+                } finally {
+                    temp?.delete()
+                }
+            } else {
+                val f = File(dir, name)
+                copyUri(uri, f)
+                files += f
             }
         }
-        update { it.copy(games = it.games + added) }
-        ImportResult(added, skipped)
+        return dir to files
     }
 
-    suspend fun addBaseRom(uri: Uri): BaseRom = withContext(Dispatchers.IO) {
-        val name = displayName(uri)
-        val file = File(basesDir, "${UUID.randomUUID()}_$name")
-        copyUri(uri, file)
-        val sums = Checksums.of(file)
-        val existing = _data.value.baseRoms.firstOrNull { it.sha1 == sums.sha1 }
-        if (existing != null) {
-            file.delete()
-            return@withContext existing
+    /** The console for a ROM file: its extension first, then its header. */
+    fun systemOf(file: File): GameSystem? =
+        GameSystem.forExtension(file.name.ext()) ?: runCatching { RomSniffer.detect(file) }.getOrNull()
+
+    /**
+     * Adds picked games to the library. .zip/.7z archives are unpacked. Files
+     * that belong together (a .cue and its .bin tracks) share one folder.
+     */
+    suspend fun importGames(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
+        val (staging, files) = stage(uris) { GameSystem.forExtension(it.ext()) != null || GameSystem.isCompanion(it.ext()) }
+        try {
+            val primaries = files.filter { GameSystem.forExtension(it.name.ext()) != null }
+            val skipped = uris.map { displayName(it) }.filter { n ->
+                Archives.kind(n) == null && GameSystem.forExtension(n.ext()) == null && !GameSystem.isCompanion(n.ext())
+            }
+            val added = mutableListOf<Game>()
+            fun newGame(file: File) = Game(
+                id = UUID.randomUUID().toString(),
+                title = prettyTitle(file.name),
+                system = systemOf(file)!!,
+                path = file.absolutePath,
+            )
+
+            val playlists = primaries.filter { it.name.ext() in listOf("m3u", "cue") }
+            if (playlists.isNotEmpty()) {
+                // A disc set: keep every file together and add only the playlist.
+                val folder = File(romsDir, UUID.randomUUID().toString()).apply { mkdirs() }
+                files.forEach { move(it, File(folder, it.name)) }
+                val entry = playlists.firstOrNull { it.name.ext() == "m3u" } ?: playlists.first()
+                added += newGame(File(folder, entry.name))
+            } else {
+                // Separate games: one folder each, so deleting one never touches another.
+                primaries.forEach { f ->
+                    val folder = File(romsDir, UUID.randomUUID().toString()).apply { mkdirs() }
+                    val dest = File(folder, f.name)
+                    move(f, dest)
+                    added += newGame(dest)
+                }
+            }
+            update { it.copy(games = it.games + added) }
+            ImportResult(added, skipped)
+        } finally {
+            staging.deleteRecursively()
         }
-        val rom = BaseRom(
-            id = UUID.randomUUID().toString(),
-            fileName = name,
-            path = file.absolutePath,
-            system = GameSystem.forExtension(name.ext()),
-            crc32 = sums.crc32,
-            sha1 = sums.sha1,
-            size = sums.size,
-            knownAs = KnownBases.nameFor(sums.crc32),
-        )
-        update { it.copy(baseRoms = it.baseRoms + rom) }
-        rom
+    }
+
+    /** Adds a clean base ROM (or every ROM in a .zip/.7z) to the vault. Returns what was added. */
+    suspend fun addBaseRoms(uri: Uri): List<BaseRom> = withContext(Dispatchers.IO) {
+        val (staging, files) = stage(listOf(uri)) { GameSystem.forExtension(it.ext()) != null }
+        try {
+            if (files.isEmpty()) throw IllegalArgumentException("No ROM found in ${displayName(uri)}.")
+            files.map { f ->
+                val sums = Checksums.of(f)
+                _data.value.baseRoms.firstOrNull { it.sha1 == sums.sha1 } ?: run {
+                    val dest = File(basesDir, "${UUID.randomUUID()}_${f.name}")
+                    move(f, dest)
+                    val rom = BaseRom(
+                        id = UUID.randomUUID().toString(),
+                        fileName = f.name,
+                        path = dest.absolutePath,
+                        system = systemOf(dest),
+                        crc32 = sums.crc32,
+                        sha1 = sums.sha1,
+                        size = sums.size,
+                        knownAs = KnownBases.nameFor(sums.crc32),
+                    )
+                    update { it.copy(baseRoms = it.baseRoms + rom) }
+                    rom
+                }
+            }
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    suspend fun addBaseRom(uri: Uri): BaseRom = addBaseRoms(uri).first()
+
+    /** A patch file ready to apply, possibly pulled out of an archive. */
+    data class PatchFile(val name: String, val file: File)
+
+    private val patchDir = File(context.cacheDir, "patches")
+
+    /** Loads a picked patch; for a .zip/.7z, every patch inside it (the user picks one). */
+    suspend fun loadPatches(uri: Uri): List<PatchFile> = withContext(Dispatchers.IO) {
+        patchDir.deleteRecursively()
+        val name = displayName(uri)
+        val dir = File(patchDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        if (Archives.kind(name) == null) {
+            val f = File(dir, name)
+            copyUri(uri, f)
+            return@withContext listOf(PatchFile(name, f))
+        }
+        var temp: File? = null
+        try {
+            val found = Archives.extract(
+                name,
+                open = { context.contentResolver.openInputStream(uri)!! },
+                archiveFile = { File(dir, ".archive").also { copyUri(uri, it); temp = it } },
+                dir = dir,
+                accept = { it.ext() in Archives.patchExtensions },
+            )
+            if (found.isEmpty()) throw IllegalArgumentException("No .xdelta, .bps, .ips or .ups patch inside $name.")
+            found.map { PatchFile(it.name, it) }
+        } finally {
+            temp?.delete()
+        }
+    }
+
+    private fun move(from: File, to: File) {
+        if (!from.renameTo(to)) {
+            from.copyTo(to, overwrite = true)
+            from.delete()
+        }
     }
 
     suspend fun removeBaseRom(id: String) = withContext(Dispatchers.IO) {
@@ -142,13 +228,19 @@ class Library private constructor(private val context: Context) {
         tags: List<String>,
         description: String? = null,
     ): Game = withContext(Dispatchers.IO) {
-        val system = base.system ?: GameSystem.GBA
-        val ext = base.fileName.ext().ifEmpty { system.extensions.first() }
         val folder = File(romsDir, UUID.randomUUID().toString()).apply { mkdirs() }
         val safeName = title.replace(Regex("[^A-Za-z0-9 ._-]"), "").trim().ifEmpty { "hack" }
-        val file = File(folder, "$safeName.$ext")
+        val work = File(folder, "$safeName.tmp")
+        val system: GameSystem
+        val file: File
         try {
-            Patcher.applyToFile(File(base.path), patch, file)
+            Patcher.applyToFile(File(base.path), patch, work)
+            // Trust the patched ROM's own header over the base file's name.
+            system = runCatching { RomSniffer.detect(work) }.getOrNull() ?: base.system
+                ?: throw PatchException("Patched fine, but BurningDisk can't tell which console this game is for.")
+            val ext = base.fileName.ext().takeIf { GameSystem.forExtension(it) == system } ?: system.extensions.first()
+            file = File(folder, "$safeName.$ext")
+            if (!work.renameTo(file)) throw PatchException("Couldn't save the patched game.")
         } catch (e: Throwable) {
             folder.deleteRecursively()
             throw e

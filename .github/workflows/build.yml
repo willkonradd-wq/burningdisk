@@ -79,7 +79,28 @@ jobs:
           for f in *.xdelta; do [ -s "$f" ] || rm -f "$f"; done
           ls -la
 
+      - name: Generate a DS-sized xdelta patch
+        run: |
+          mkdir -p /tmp/xdbig && cd /tmp/xdbig
+          head -c 75000000 /dev/urandom > src.nds
+          python3 - <<'PY'
+          import random
+          r = random.Random(1)
+          b = bytearray(open("src.nds", "rb").read())
+          for _ in range(2000):
+              b[r.randrange(len(b))] = r.getrandbits(8)
+          b[1_000_000:1_000_000] = bytes(r.getrandbits(8) for _ in range(300_000))
+          del b[40_000_000:41_000_000]
+          b += b[5_000_000:6_000_000]
+          open("tgt.nds", "wb").write(b)
+          PY
+          xdelta3 -e -f -s src.nds tgt.nds big-default.xdelta
+          xdelta3 -e -f -S none -s src.nds tgt.nds big-none.xdelta
+          ls -la
+
       - name: Test and build
+        env:
+          XDELTA_BIG_DIR: /tmp/xdbig
         run: |
           set -o pipefail
           gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease --stacktrace 2>&1 | tee build.log

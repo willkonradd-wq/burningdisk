@@ -80,6 +80,11 @@ object Xdelta {
 
     private class Inst(val type: Int, val size: Int, val mode: Int)
 
+    /** Byte lookup in the window's copy source. A primitive interface, so no boxing per byte. */
+    private fun interface Segment {
+        fun get(i: Long): Byte
+    }
+
     /** The RFC 3284 default code table: (inst1, inst2) for each opcode byte. */
     private val codeTable: Array<Pair<Inst, Inst>> = buildList {
         val none = Inst(NOOP, 0, 0)
@@ -145,16 +150,16 @@ object Xdelta {
             }
 
             // The window's copy source: part of the base ROM, or of output already written.
-            val segment: (Long) -> Byte
+            val segment: Segment
             val start = segPos
             if ((win and 0x01) != 0) {
                 if (start + segLen > source.size) throw wrongBase()
-                segment = { i -> source.get(start + i) }
+                segment = Segment { i -> source.get(start + i) }
             } else if ((win and 0x02) != 0) {
                 val bytes = target.read(start, segLen.toInt())
-                segment = { i -> bytes[i.toInt()] }
+                segment = Segment { i -> bytes[i.toInt()] }
             } else {
-                segment = { _ -> throw PatchException("The xdelta patch is damaged (copy without source).") }
+                segment = Segment { throw PatchException("The xdelta patch is damaged (copy without source).") }
             }
 
             val out = decodeWindow(segLen, segment, targetLen, Cursor(data, 0), Cursor(inst, 0), Cursor(addr, 0))
@@ -168,7 +173,7 @@ object Xdelta {
 
     private fun decodeWindow(
         segLen: Long,
-        segment: (Long) -> Byte,
+        segment: Segment,
         targetLen: Int,
         data: Cursor,
         inst: Cursor,
@@ -212,7 +217,7 @@ object Xdelta {
                     val a = decodeAddress(segLen + t, i.mode)
                     for (k in 0 until size) {
                         val p = a + k
-                        out[t++] = if (p < segLen) segment(p) else out[(p - segLen).toInt()]
+                        out[t++] = if (p < segLen) segment.get(p) else out[(p - segLen).toInt()]
                     }
                 }
             }

@@ -62,8 +62,9 @@ fun BaseRomScreen(onBack: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         scope.launch {
             var added = 0
-            uris.forEach { uri -> runCatching { library.addBaseRom(uri) }.onSuccess { added++ } }
-            if (uris.isNotEmpty()) message = "Added $added base ROM(s)."
+            var failed: String? = null
+            uris.forEach { uri -> runCatching { library.addBaseRoms(uri) }.onSuccess { added += it.size }.onFailure { failed = it.message } }
+            if (uris.isNotEmpty()) message = "Added $added base ROM(s)." + (failed?.let { " $it" } ?: "")
         }
     }
 

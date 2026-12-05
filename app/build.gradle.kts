@@ -96,6 +96,8 @@ dependencies {
 
     // xz/LZMA decoder for xdelta patches that use LZMA secondary compression.
     implementation("org.tukaani:xz:1.9")
+    // .7z archives (ROMs and patches are often shipped as 7z). 1.21 sticks to Java 8 APIs, which suits Android.
+    implementation("org.apache.commons:commons-compress:1.21")
 
     testImplementation("junit:junit:4.13.2")
 }

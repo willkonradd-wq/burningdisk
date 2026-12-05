@@ -29,7 +29,9 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,7 +64,9 @@ import com.burningdisk.app.patch.PatchFormat
 import com.burningdisk.app.patch.PatchInfo
 import com.burningdisk.app.patch.Patcher
 import com.burningdisk.app.ui.theme.Bd
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) {
@@ -80,6 +84,7 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
     var tags by remember { mutableStateOf(hack?.tags?.joinToString(", ") ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var loadingPatch by remember { mutableStateOf(false) }
 
     // Pick the base automatically when the patch names its checksum, or the
     // catalog entry names a base we recognise.
@@ -90,23 +95,35 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
             ?: data.baseRoms.firstOrNull { hack != null && it.knownAs == hack.baseGame }?.id
     }
 
+    var choices by remember { mutableStateOf<List<Library.PatchFile>>(emptyList()) }
+    fun usePatch(p: Library.PatchFile) {
+        scope.launch {
+            error = null
+            runCatching {
+                val bytes = withContext(Dispatchers.IO) { p.file.readBytes() }
+                val parsed = Patcher.inspect(bytes)
+                patchBytes = bytes
+                info = parsed
+                patchName = p.name
+                if (title.isBlank()) title = Library.prettyTitle(p.name)
+            }.onFailure { error = it.message ?: "Couldn't read that patch." }
+        }
+    }
     val patchPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             error = null
-            runCatching {
-                val bytes = library.readBytes(uri)
-                val parsed = Patcher.inspect(bytes)
-                patchBytes = bytes
-                info = parsed
-                patchName = library.displayName(uri)
-                if (title.isBlank()) title = Library.prettyTitle(patchName!!)
-            }.onFailure { error = it.message ?: "Couldn't read that patch." }
+            loadingPatch = true
+            runCatching { library.loadPatches(uri) }
+                .onSuccess { found -> if (found.size == 1) usePatch(found.first()) else choices = found }
+                .onFailure { error = it.message ?: "Couldn't open that file." }
+            loadingPatch = false
         }
     }
     val basePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            error = null
             runCatching { library.addBaseRom(uri) }
                 .onSuccess { baseId = it.id }
                 .onFailure { error = it.message ?: "Couldn't add that base ROM." }
@@ -140,12 +157,16 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                 // ---------- Step 1: patch
                 Step(1, "Patch file", done = info != null, modifier = m) {
                     Text(
-                        "Choose the .ips, .ups, .bps or .xdelta file from the hack's official page.",
+                        "Choose the hack's .xdelta, .bps, .ips or .ups file, or the .zip/.7z it came in.",
                         color = Bd.Muted, fontSize = 13.sp,
                     )
                     Spacer(Modifier.height(8.dp))
                     Pill(if (patchName == null) "Choose patch" else "Change patch", Icons.Filled.Description) {
                         patchPicker.launch(arrayOf("*/*"))
+                    }
+                    if (loadingPatch) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Opening…", color = Bd.Muted, fontSize = 12.sp)
                     }
                     patchName?.let {
                         Spacer(Modifier.height(8.dp))
@@ -249,6 +270,32 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
             }
             Spacer(Modifier.height(30.dp))
         }
+    }
+    if (choices.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { choices = emptyList() },
+            title = { Text("Which patch?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("This archive has more than one patch. Pick the one for your game version.", color = Bd.Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                    choices.forEach { c ->
+                        Text(
+                            c.name,
+                            color = Color.White,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { usePatch(c); choices = emptyList() }
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .padding(12.dp),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choices = emptyList() }) { Text("Cancel") } },
+        )
     }
 }
 
