@@ -61,7 +61,8 @@ class Library private constructor(private val context: Context) {
 
     // ------------------------------------------------------------ importing
 
-    data class ImportResult(val added: List<Game>, val skipped: List<String>)
+    /** [patch] is set when the user picked a hack patch: the home screen sends it to the patcher. */
+    data class ImportResult(val added: List<Game>, val skipped: List<String>, val patch: Uri? = null)
 
     private val stagingRoot = File(context.cacheDir, "staging")
 
@@ -105,11 +106,23 @@ class Library private constructor(private val context: Context) {
      * that belong together (a .cue and its .bin tracks) share one folder.
      */
     suspend fun importGames(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
-        val (staging, files) = stage(uris) { GameSystem.forExtension(it.ext()) != null || GameSystem.isCompanion(it.ext()) }
+        val (staging, files) = stage(uris) {
+            GameSystem.forExtension(it.ext()) != null || GameSystem.isCompanion(it.ext()) || it.ext() in Archives.patchExtensions
+        }
         try {
+            // A hack patch picked here belongs in the patcher, not the library.
+            val patchFiles = files.filter { it.name.ext() in Archives.patchExtensions || (GameSystem.forExtension(it.name.ext()) == null && Archives.looksLikePatch(it)) }
             val primaries = files.filter { GameSystem.forExtension(it.name.ext()) != null }
+            if (primaries.isEmpty() && patchFiles.isNotEmpty()) {
+                val patchUri = uris.firstOrNull { u ->
+                    val n = displayName(u)
+                    Archives.kind(n) != null || n.ext() in Archives.patchExtensions || GameSystem.forExtension(n.ext()) == null
+                } ?: uris.first()
+                return@withContext ImportResult(emptyList(), emptyList(), patch = patchUri)
+            }
             val skipped = uris.map { displayName(it) }.filter { n ->
-                Archives.kind(n) == null && GameSystem.forExtension(n.ext()) == null && !GameSystem.isCompanion(n.ext())
+                Archives.kind(n) == null && GameSystem.forExtension(n.ext()) == null && !GameSystem.isCompanion(n.ext()) &&
+                    n.ext() !in Archives.patchExtensions
             }
             val added = mutableListOf<Game>()
             fun newGame(file: File) = Game(
@@ -195,10 +208,11 @@ class Library private constructor(private val context: Context) {
                 open = { context.contentResolver.openInputStream(uri)!! },
                 archiveFile = { File(dir, ".archive").also { copyUri(uri, it); temp = it } },
                 dir = dir,
-                accept = { it.ext() in Archives.patchExtensions },
+                accept = { it.ext() !in setOf("txt", "md", "pdf", "png", "jpg", "jpeg", "gif", "html", "htm", "url", "nfo", "exe", "dll", "nds", "gba") },
             )
-            if (found.isEmpty()) throw IllegalArgumentException("No .xdelta, .bps, .ips or .ups patch inside $name.")
-            found.map { PatchFile(it.name, it) }
+            val patches = found.filter { it.name.ext() in Archives.patchExtensions || Archives.looksLikePatch(it) }
+            if (patches.isEmpty()) throw IllegalArgumentException("No .xdelta, .bps, .ips or .ups patch inside $name.")
+            patches.map { PatchFile(it.name, it) }
         } finally {
             temp?.delete()
         }

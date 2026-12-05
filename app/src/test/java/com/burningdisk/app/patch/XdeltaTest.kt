@@ -127,10 +127,10 @@ class XdeltaTest {
     }
 
     @Test
-    fun djwIsReportedClearly() {
-        val patch = ByteArrayOutputStream().apply { header(this, secondary = 1); window(this, target, data, inst, addr) }.toByteArray()
+    fun fgkIsReportedClearly() {
+        val patch = ByteArrayOutputStream().apply { header(this, secondary = 16); window(this, target, data, inst, addr) }.toByteArray()
         val e = assertThrows(PatchException::class.java) { Patcher.apply(source, patch) }
-        assertTrue(e.message!!.contains("DJW"))
+        assertTrue(e.message!!.contains("FGK"))
     }
 
     @Test
@@ -164,7 +164,7 @@ class XdeltaTest {
                 decoded++
                 println("XDELTA-VECTOR ok ${p.name} (${bytes.size} bytes, secondary=${secondaryOf(bytes)})")
             } catch (e: PatchException) {
-                if (e.message!!.contains("DJW")) {
+                if (e.message!!.contains("FGK")) {
                     println("XDELTA-VECTOR skipped ${p.name}: ${e.message}")
                 } else {
                     throw AssertionError("patch ${p.name} failed: ${e.message}", e)
@@ -172,6 +172,9 @@ class XdeltaTest {
             }
         }
         assertTrue("decoded at least the uncompressed patch", decoded > 0)
+        if (File(dir, "djw.xdelta").exists()) {
+            assertArrayEquals("DJW patch", tgt, Patcher.apply(src, File(dir, "djw.xdelta").readBytes()))
+        }
         // And a wrong base must be rejected, not silently produce garbage.
         val none = File(dir, "none.xdelta").readBytes()
         // Byte 1000 is copied unchanged into the target, so damaging it must be noticed.

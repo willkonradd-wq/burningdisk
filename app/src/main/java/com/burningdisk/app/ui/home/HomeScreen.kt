@@ -110,6 +110,7 @@ fun HomeScreen(
     onPatch: () -> Unit,
     onBaseRoms: () -> Unit,
     onSettings: () -> Unit,
+    onPatchFile: (Uri) -> Unit,
 ) {
     val context = LocalContext.current
     val library = remember { Library.get(context) }
@@ -131,9 +132,14 @@ fun HomeScreen(
         scope.launch {
             val result = runCatching { library.importGames(uris) }
             val r = result.getOrNull()
+            if (r?.patch != null) {
+                // They picked a hack patch: open the patcher with it.
+                onPatchFile(r.patch)
+                return@launch
+            }
             val msg = when {
                 r == null -> "Import failed: ${result.exceptionOrNull()?.message}"
-                r.added.isEmpty() -> "No playable games found. Supported: GB, GBC, GBA, NES, SNES, N64, DS, PS1."
+                r.added.isEmpty() -> "No playable games found in that file. BurningDisk plays GB, GBC, GBA, NES, SNES, N64, DS and PS1 games."
                 r.skipped.isNotEmpty() -> "Added ${r.added.size} game(s). Skipped ${r.skipped.size} unsupported file(s)."
                 else -> "Added ${r.added.size} game(s)."
             }

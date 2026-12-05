@@ -111,12 +111,13 @@ object Xdelta {
         if ((hdr and 0x02) != 0) throw PatchException("This xdelta patch uses a custom code table, which isn't supported.")
         if ((hdr and 0x04) != 0) r.skip(r.varint().toInt()) // application header (file names)
 
-        val sections = when (secondary) {
+        val sections: Array<Secondary>? = when (secondary) {
             null -> null
+            1 -> Array(3) { DjwSection }
             2 -> Array(3) { LzmaSection() }
-            1, 16 -> throw PatchException(
-                "This xdelta patch uses an old compression mode (DJW/FGK) that BurningDisk can't read yet. " +
-                    "Try re-creating it with xdelta3 -S lzma or -S none.",
+            16 -> throw PatchException(
+                "This xdelta patch uses xdelta's rare FGK compression, which BurningDisk can't read yet. " +
+                    "Ask for (or make) a version made with xdelta3 -S lzma or -S none.",
             )
             else -> throw PatchException("This xdelta patch uses an unknown compression mode ($secondary).")
         }
@@ -271,11 +272,25 @@ object Xdelta {
      * .xz stream, flushed at the end of every window. Each window's section is
      * "<decoded size><next piece of the stream>".
      */
-    private class LzmaSection {
+    /** Decompresses one window's data, instruction or address section. */
+    private interface Secondary {
+        fun decode(section: ByteArray): ByteArray
+    }
+
+    /** DJW Huffman: each section stands alone. */
+    private object DjwSection : Secondary {
+        override fun decode(section: ByteArray): ByteArray {
+            val c = Cursor(section, 0)
+            val size = c.varint().toInt()
+            return Djw.decode(section, c.pos, size)
+        }
+    }
+
+    private class LzmaSection : Secondary {
         private val feed = FeedStream()
         private var xz: InputStream? = null
 
-        fun decode(section: ByteArray): ByteArray {
+        override fun decode(section: ByteArray): ByteArray {
             val c = Cursor(section, 0)
             val size = c.varint().toInt()
             feed.add(section, c.pos, section.size - c.pos)

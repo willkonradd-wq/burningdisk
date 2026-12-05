@@ -76,7 +76,7 @@ class ArchivesTest {
         assumeTrue("big xdelta vectors not generated", bigDir != null && File(bigDir, "src.nds").exists())
         val src = File(bigDir, "src.nds")
         val expected = File(bigDir, "tgt.nds")
-        for (name in listOf("big-default.xdelta", "big-none.xdelta")) {
+        for (name in listOf("big-default.xdelta", "big-none.xdelta", "big-djw.xdelta")) {
             val p = File(bigDir!!, name)
             if (!p.exists()) continue
             val out = File(dir, "out-$name.nds")

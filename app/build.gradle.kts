@@ -98,6 +98,8 @@ dependencies {
     implementation("org.tukaani:xz:1.9")
     // .7z archives (ROMs and patches are often shipped as 7z). 1.21 sticks to Java 8 APIs, which suits Android.
     implementation("org.apache.commons:commons-compress:1.21")
+    // .rar archives (RAR4; RAR5 gets a clear message).
+    implementation("com.github.junrar:junrar:7.5.5")
 
     testImplementation("junit:junit:4.13.2")
 }

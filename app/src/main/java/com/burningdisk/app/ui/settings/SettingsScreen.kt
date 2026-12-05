@@ -155,6 +155,11 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                 Spacer(Modifier.height(4.dp))
                 SmallButton("Reset all settings", null) { store.reset() }
+                Spacer(Modifier.height(12.dp))
+                val version = remember {
+                    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+                }
+                Text("BurningDisk ${version ?: ""}", color = Bd.Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(30.dp))
             }
         }

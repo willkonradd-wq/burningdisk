@@ -23,6 +23,13 @@ object Archives {
 
     class UnsupportedArchive(message: String) : Exception(message)
 
+    /** True if the file starts like an IPS, UPS, BPS or xdelta patch, whatever its name. */
+    fun looksLikePatch(file: File): Boolean = runCatching {
+        val head = ByteArray(5)
+        val n = file.inputStream().use { it.read(head) }
+        n >= 4 && com.burningdisk.app.patch.Patcher.detect(head.copyOf(n)) != null
+    }.getOrDefault(false)
+
     /**
      * Extracts every entry whose name passes [accept] into [dir].
      * [open] gives a fresh stream of the archive; [archiveFile] is used for .7z,
@@ -67,7 +74,20 @@ object Archives {
                     }
                 }
             }
-            "rar" -> throw UnsupportedArchive("RAR archives aren't supported. Extract it with another app first, or use the .zip/.7z version.")
+            "rar" -> try {
+                com.github.junrar.Archive(archiveFile()).use { rar ->
+                    for (h in rar.fileHeaders) {
+                        val entryName = File(h.fileName.replace('\\', '/')).name
+                        if (!h.isDirectory && entryName.isNotEmpty() && accept(entryName)) {
+                            val f = unique(dir, entryName)
+                            f.outputStream().use { rar.extractFile(h, it) }
+                            out += f
+                        }
+                    }
+                }
+            } catch (e: com.github.junrar.exception.UnsupportedRarV5Exception) {
+                throw UnsupportedArchive("This is a RAR5 archive, which BurningDisk can't open. Extract it with another app first, or use the .zip/.7z version.")
+            }
             else -> throw UnsupportedArchive("$name isn't an archive.")
         }
         return out
@@ -105,4 +125,11 @@ object RomSniffer {
             else -> null
         }
     }
+}
+
+/** A patch picked on the home screen, waiting for the patch screen to open it. */
+object PendingPatch {
+    @Volatile private var uri: android.net.Uri? = null
+    fun set(value: android.net.Uri) { uri = value }
+    fun take(): android.net.Uri? = uri.also { uri = null }
 }

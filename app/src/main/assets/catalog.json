@@ -142,6 +142,22 @@
     ]
   },
   {
+    "id": "boundless-black-2",
+    "name": "Pokémon Boundless Black 2",
+    "franchise": "Pokémon",
+    "system": "NDS",
+    "baseGame": "Pokémon Black 2 (USA)",
+    "author": "magickappy",
+    "status": "Released",
+    "summary": "An expansion of Black 2 that brings Johto into Unova's world, with two starting towns to choose from: Aspertia City and New Bark Town.",
+    "tags": [
+      "Johto",
+      "Unova",
+      "Expanded story",
+      "xdelta"
+    ]
+  },
+  {
     "id": "parallel-worlds",
     "name": "Zelda: Parallel Worlds",
     "franchise": "Zelda",

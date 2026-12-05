@@ -60,6 +60,7 @@ import com.burningdisk.app.data.BaseRom
 import com.burningdisk.app.data.Catalog
 import com.burningdisk.app.data.Game
 import com.burningdisk.app.data.Library
+import com.burningdisk.app.data.PendingPatch
 import com.burningdisk.app.patch.PatchFormat
 import com.burningdisk.app.patch.PatchInfo
 import com.burningdisk.app.patch.Patcher
@@ -113,6 +114,16 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             error = null
+            loadingPatch = true
+            runCatching { library.loadPatches(uri) }
+                .onSuccess { found -> if (found.size == 1) usePatch(found.first()) else choices = found }
+                .onFailure { error = it.message ?: "Couldn't open that file." }
+            loadingPatch = false
+        }
+    }
+    // A patch handed over from "Add games" on the home screen.
+    LaunchedEffect(Unit) {
+        PendingPatch.take()?.let { uri ->
             loadingPatch = true
             runCatching { library.loadPatches(uri) }
                 .onSuccess { found -> if (found.size == 1) usePatch(found.first()) else choices = found }

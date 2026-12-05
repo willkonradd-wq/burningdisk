@@ -76,6 +76,9 @@ jobs:
           xdelta3 -e -f -S lzma -s src.bin tgt.bin lzma.xdelta || echo "xdelta3 here has no lzma"
           xdelta3 -e -f -S lzma -W 16384 -s src.bin tgt.bin lzma-small-windows.xdelta || true
           xdelta3 -e -f -S djw -s src.bin tgt.bin djw.xdelta || true
+          xdelta3 -e -f -S djw9 -s src.bin tgt.bin djw9.xdelta || true
+          xdelta3 -e -f -S djw -W 16384 -s src.bin tgt.bin djw-small-windows.xdelta || true
+          xdelta3 -e -f -S fgk -s src.bin tgt.bin fgk.xdelta || true
           for f in *.xdelta; do [ -s "$f" ] || rm -f "$f"; done
           ls -la
 
@@ -96,6 +99,7 @@ jobs:
           PY
           xdelta3 -e -f -s src.nds tgt.nds big-default.xdelta
           xdelta3 -e -f -S none -s src.nds tgt.nds big-none.xdelta
+          xdelta3 -e -f -S djw -s src.nds tgt.nds big-djw.xdelta || true
           ls -la
 
       - name: Test and build
@@ -153,6 +157,12 @@ jobs:
           fi
           gh release create "$TAG" "$APK" --target "$TARGET" --title "$TITLE" $FLAGS \
             --notes "Download **$APK** below and open it on your Android phone to install or update. Built from ${TARGET:0:7}."
+          # A fixed link that always points at the newest build.
+          cp "$APK" BurningDisk.apk
+          gh release delete latest-build -y --cleanup-tag || true
+          gh release create latest-build BurningDisk.apk --target "$TARGET" --prerelease \
+            --title "Newest build (#${{ github.run_number }})" \
+            --notes "Always the newest build. Direct download: https://github.com/${{ github.repository }}/releases/download/latest-build/BurningDisk.apk"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             URL=$(gh release view "$TAG" --json url --jq .url)
             {

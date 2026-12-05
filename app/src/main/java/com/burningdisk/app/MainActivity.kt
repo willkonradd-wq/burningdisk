@@ -13,6 +13,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.burningdisk.app.data.PendingPatch
 import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.game.GameActivity
 import com.burningdisk.app.ui.settings.SettingsScreen
@@ -46,6 +47,10 @@ class MainActivity : ComponentActivity() {
                             onPatch = { nav.navigate("patch") },
                             onBaseRoms = { nav.navigate("bases") },
                             onSettings = { nav.navigate("settings") },
+                            onPatchFile = { uri ->
+                                PendingPatch.set(uri)
+                                nav.navigate("patch")
+                            },
                         )
                     }
                     composable("discover") {
