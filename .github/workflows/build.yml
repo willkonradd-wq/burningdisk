@@ -172,6 +172,8 @@ jobs:
               echo "- cores: $(unzip -l "$f" | grep -o 'lib[a-z0-9_]*_libretro_android.so' | sed 's/_libretro_android.so//; s/^lib//' | sort | tr '\n' ' ')"
               echo "- hack catalog: $(unzip -l "$f" | grep -q catalog.json && echo yes || echo no)"
               echo "- permissions: $($AAPT dump permissions "$f" | grep -o "name='[^']*'" | cut -d"'" -f2 | sed 's/android.permission.//' | tr '\n' ' ')"
+              SIGNER=$("$(dirname "$AAPT")/apksigner" verify --print-certs "$f" | grep -m1 "SHA-256 digest" | awk '{print $NF}')
+              echo "- signed by (SHA-256): $SIGNER"
             done
           } | tee inspect.md
 
@@ -201,8 +203,13 @@ jobs:
           fi
           STORE_APK="BurningDisk-Store-${{ github.run_number }}.apk"
           STORE_AAB="BurningDisk-Store-${{ github.run_number }}.aab"
-          gh release create "$TAG" "$APK" "$STORE_APK" "$STORE_AAB" --target "$TARGET" --title "$TITLE" $FLAGS \
-            --notes "**$APK** is the full edition: download it on your Android phone to install or update. $STORE_APK / $STORE_AAB are the Google Play edition (the .aab is what you upload to Play). Built from ${TARGET:0:7}."
+          {
+            echo "**$APK** is the full edition: download it on your Android phone to install or update."
+            echo "$STORE_APK / $STORE_AAB are the Google Play edition (the .aab is what you upload to Play). Built from ${TARGET:0:7}."
+            echo
+            cat inspect.md
+          } > notes.md
+          gh release create "$TAG" "$APK" "$STORE_APK" "$STORE_AAB" --target "$TARGET" --title "$TITLE" $FLAGS --notes-file notes.md
           # A fixed link that always points at the newest build.
           cp "$APK" BurningDisk.apk
           gh release delete latest-build -y --cleanup-tag || true
