@@ -121,16 +121,22 @@ class BoxArt private constructor(private val context: Context) {
             return names
                 .map { it to words(it) }
                 .filter { (_, w) -> w.containsAll(query) && w.size - query.size <= 3 }
-                .minWithOrNull(compareBy<Pair<String, Set<String>>> { it.second.size - query.size }.thenBy { regionRank(it.first) })
+                .minWithOrNull(compareBy<Pair<String, Set<String>>> { it.second.size - query.size }.thenBy { regionRank(it.first) }.thenBy { it.first.length })
                 ?.first
         }
 
-        private fun regionRank(name: String) = when {
-            "(USA" in name -> 0
-            "(World" in name -> 1
-            "(Europe" in name || "Europe)" in name -> 2
-            "(Japan" in name -> 4
-            else -> 3
+        /** Lower is better: retail USA covers first; alternates, demos, kiosks and hacks last. */
+        private fun regionRank(name: String): Int {
+            val region = when {
+                "(USA" in name -> 0
+                "(World" in name -> 1
+                "(Europe" in name || "Europe)" in name -> 2
+                "(Japan" in name -> 4
+                else -> 3
+            }
+            val odd = listOf("(Alternate", "(Beta", "(Proto", "(Kiosk", "(Demo", "(Sample", "Hack", "(Debug", "(Rev")
+                .count { it in name }
+            return odd * 10 + region
         }
 
         /** Lowercase words without accents, regions, versions or filler punctuation. */

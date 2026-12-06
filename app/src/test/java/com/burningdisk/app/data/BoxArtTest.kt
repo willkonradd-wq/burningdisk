@@ -8,6 +8,7 @@ class BoxArtTest {
 
     private val gba = listOf(
         "Pokemon - Emerald Version (Japan)",
+        "Pokemon - Emerald Version (USA, Europe) (Alternate)",
         "Pokemon - Emerald Version (USA, Europe)",
         "Pokemon - FireRed Version (USA, Europe)",
         "Pokemon - FireRed Version (USA, Europe) (Rev 1)",
