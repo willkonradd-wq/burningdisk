@@ -27,11 +27,11 @@ enum class SkinChoice(val label: String) {
     AUTO("Match console"),
     GLASS("Glass"),
     BURNING("Burning"),
-    POCKET("Pocket"),
+    POCKET("Brick"),
     INDIGO("Indigo"),
-    SUPER("Super"),
-    FAMI("Fami"),
-    STATION("Station"),
+    SUPER("Four Colour"),
+    FAMI("Retro Red"),
+    STATION("Shapes"),
     NEON("Neon");
 
     /** The skin to draw for a game on [system]. */

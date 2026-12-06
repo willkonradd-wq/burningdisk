@@ -85,6 +85,29 @@ enum class GameSystem(
     }
 }
 
+/** Which SNES emulator to use. Snes9x is non-commercial, so the Play edition only has bsnes. */
+enum class SnesCore(val label: String, val library: String, val options: List<CoreOption>) {
+    SNES9X("Snes9x (faster, saves battery)", "libsnes9x_libretro_android.so", emptyList()),
+    BSNES(
+        "bsnes (most accurate)",
+        "libbsnes_libretro_android.so",
+        // The fast PPU/DSP modes keep bsnes at full speed on phones.
+        listOf(CoreOption("bsnes_ppu_fast", "ON"), CoreOption("bsnes_dsp_fast", "ON")),
+    ),
+}
+
+val storeEdition: Boolean get() = com.burningdisk.app.BuildConfig.STORE_EDITION
+
+private fun snesCore(choice: SnesCore) = if (storeEdition) SnesCore.BSNES else choice
+
+/** The emulator core file for this console, honouring the SNES choice. */
+fun GameSystem.coreFor(snes: SnesCore): String =
+    if (this == GameSystem.SNES) snesCore(snes).library else coreLibrary
+
+/** Core options for this console, honouring the SNES choice. */
+fun GameSystem.coreOptions(snes: SnesCore, portrait: Boolean): List<CoreOption> =
+    optionsFor(portrait) + if (this == GameSystem.SNES) snesCore(snes).options else emptyList()
+
 /** Width / height of the picture, used to size the game area in portrait. */
 fun GameSystem.aspect(portrait: Boolean): Float = when (this) {
     GameSystem.GB, GameSystem.GBC -> 10f / 9f

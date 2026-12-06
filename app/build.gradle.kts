@@ -6,29 +6,59 @@ plugins {
 }
 
 val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+val hasUploadKey = System.getenv("UPLOAD_KEYSTORE")?.let { File(it).exists() } == true
 
 android {
     namespace = "com.burningdisk.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.burningdisk.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     signingConfigs {
-        // A shared debug key kept in the repo so every build can update the
-        // previous install. Fine for a friends-only app; swap for a private
-        // key before publishing anywhere.
+        // A shared debug key kept in the repo so every friends build can update
+        // the previous install. Never used for the Play Store edition.
         getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+        // The private Play upload key, supplied by CI secrets (see docs/PLAY_STORE.md).
+        create("upload") {
+            val path = System.getenv("UPLOAD_KEYSTORE")
+            if (hasUploadKey) {
+                storeFile = file(path!!)
+                storePassword = System.getenv("UPLOAD_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        // Everything: hack catalog, box art downloads, Snes9x. For you and friends.
+        create("full") {
+            dimension = "edition"
+            buildConfigField("boolean", "STORE_EDITION", "false")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        // Google Play: no hack catalog, no box art downloads, no internet,
+        // bsnes instead of the non-commercial Snes9x.
+        create("store") {
+            dimension = "edition"
+            applicationId = "com.burningdisk.player"
+            buildConfigField("boolean", "STORE_EDITION", "true")
+            // Without the upload key (e.g. on pull requests) it falls back to the
+            // debug key: fine for testing, but Play will only accept upload-key builds.
+            signingConfig = signingConfigs.getByName(if (hasUploadKey) "upload" else "debug")
         }
     }
 
@@ -38,7 +68,7 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            // Signing comes from the edition (see productFlavors).
         }
     }
 
@@ -48,7 +78,10 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     packaging {
         jniLibs { useLegacyPackaging = true }

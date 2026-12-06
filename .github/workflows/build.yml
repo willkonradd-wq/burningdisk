@@ -18,7 +18,11 @@ env:
   # Prebuilt libretro cores from Lemuroid's core repo, pinned for repeatable builds.
   CORES_REPO: https://github.com/Swordfish90/LemuroidCores
   CORES_COMMIT: fee2e824525daa22bcf318f96127fe43fa8a15ad
-  CORES: mgba gambatte fceumm snes9x mupen64plus_next_gles3 desmume pcsx_rearmed
+  CORES: mgba gambatte fceumm mupen64plus_next_gles3 desmume pcsx_rearmed
+  # Snes9x is non-commercial, so it only goes into the friends ("full") edition.
+  FULL_ONLY_CORES: snes9x
+  # bsnes (GPLv3) comes from libretro's build server for both editions.
+  BSNES_URL: https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/bsnes_libretro_android.so.zip
 
 jobs:
   build:
@@ -33,19 +37,38 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.10.2"
+          gradle-version: "8.11.1"
 
       - name: Fetch emulator cores
         run: |
           set -e
           git init -q cores && cd cores
           git remote add origin "$CORES_REPO"
-          git sparse-checkout set --no-cone $(for c in $CORES; do echo "/lemuroid_core_$c/src/main/jniLibs/arm64-v8a/"; done)
+          git sparse-checkout set --no-cone $(for c in $CORES $FULL_ONLY_CORES; do echo "/lemuroid_core_$c/src/main/jniLibs/arm64-v8a/"; done)
           git fetch -q --depth 1 --filter=blob:none origin "$CORES_COMMIT"
           git -c advice.detachedHead=false checkout -q FETCH_HEAD
-          mkdir -p ../app/src/main/jniLibs/arm64-v8a
+          mkdir -p ../app/src/main/jniLibs/arm64-v8a ../app/src/full/jniLibs/arm64-v8a
           for c in $CORES; do cp lemuroid_core_$c/src/main/jniLibs/arm64-v8a/*.so ../app/src/main/jniLibs/arm64-v8a/; done
-          ls -la ../app/src/main/jniLibs/arm64-v8a
+          for c in $FULL_ONLY_CORES; do cp lemuroid_core_$c/src/main/jniLibs/arm64-v8a/*.so ../app/src/full/jniLibs/arm64-v8a/; done
+          cd ..
+          # Android only installs native libraries named lib*.so.
+          curl -fsSL "$BSNES_URL" -o bsnes.zip
+          unzip -o -q bsnes.zip -d bsnes
+          mv bsnes/bsnes_libretro_android.so app/src/main/jniLibs/arm64-v8a/libbsnes_libretro_android.so
+          sha256sum app/src/main/jniLibs/arm64-v8a/libbsnes_libretro_android.so
+          ls -la app/src/main/jniLibs/arm64-v8a app/src/full/jniLibs/arm64-v8a
+
+      - name: Use the Play upload key (if the secrets are set)
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$UPLOAD_KEYSTORE_BASE64" ]; then
+            echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            echo "UPLOAD_KEYSTORE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+            echo "Store edition will be signed with the upload key."
+          else
+            echo "No upload key secrets: the store edition is signed with the debug key (fine for testing, not for Play)."
+          fi
 
       - name: Generate xdelta test patches with the real xdelta3 tool
         run: |
@@ -105,9 +128,13 @@ jobs:
       - name: Test and build
         env:
           XDELTA_BIG_DIR: /tmp/xdbig
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease --stacktrace 2>&1 | tee build.log
+          gradle --no-daemon :app:testFullDebugUnitTest :app:assembleFullRelease \
+            :app:assembleStoreRelease :app:bundleStoreRelease --stacktrace 2>&1 | tee build.log
 
       - name: Report failure on the pull request
         if: failure() && github.event_name == 'pull_request'
@@ -131,13 +158,30 @@ jobs:
           } > comment.md
           gh pr comment ${{ github.event.pull_request.number }} --body-file comment.md
 
-      - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "BurningDisk-${{ github.run_number }}.apk"
+      - name: Name the builds
+        run: |
+          cp app/build/outputs/apk/full/release/app-full-release.apk "BurningDisk-${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/store/release/app-store-release.apk "BurningDisk-Store-${{ github.run_number }}.apk"
+          cp app/build/outputs/bundle/storeRelease/app-store-release.aab "BurningDisk-Store-${{ github.run_number }}.aab"
+          # Record what each edition contains (shown in the PR comment).
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
+          {
+            for f in BurningDisk-${{ github.run_number }}.apk BurningDisk-Store-${{ github.run_number }}.apk; do
+              echo "**$f**"
+              echo "- package: $($AAPT dump badging "$f" | grep -o "package: name='[^']*'" | cut -d"'" -f2), target SDK $($AAPT dump badging "$f" | grep -o "targetSdkVersion:'[0-9]*'" | cut -d"'" -f2)"
+              echo "- cores: $(unzip -l "$f" | grep -o 'lib[a-z0-9_]*_libretro_android.so' | sed 's/_libretro_android.so//; s/^lib//' | sort | tr '\n' ' ')"
+              echo "- hack catalog: $(unzip -l "$f" | grep -q catalog.json && echo yes || echo no)"
+              echo "- permissions: $($AAPT dump permissions "$f" | grep -o "name='[^']*'" | cut -d"'" -f2 | sed 's/android.permission.//' | tr '\n' ' ')"
+            done
+          } | tee inspect.md
 
       - uses: actions/upload-artifact@v4
         with:
           name: BurningDisk-${{ github.run_number }}
-          path: BurningDisk-${{ github.run_number }}.apk
+          path: |
+            BurningDisk-${{ github.run_number }}.apk
+            BurningDisk-Store-${{ github.run_number }}.apk
+            BurningDisk-Store-${{ github.run_number }}.aab
 
       - name: Publish a release you can download on your phone
         env:
@@ -155,8 +199,10 @@ jobs:
             TARGET="${{ github.sha }}"
             FLAGS="--latest"
           fi
-          gh release create "$TAG" "$APK" --target "$TARGET" --title "$TITLE" $FLAGS \
-            --notes "Download **$APK** below and open it on your Android phone to install or update. Built from ${TARGET:0:7}."
+          STORE_APK="BurningDisk-Store-${{ github.run_number }}.apk"
+          STORE_AAB="BurningDisk-Store-${{ github.run_number }}.aab"
+          gh release create "$TAG" "$APK" "$STORE_APK" "$STORE_AAB" --target "$TARGET" --title "$TITLE" $FLAGS \
+            --notes "**$APK** is the full edition: download it on your Android phone to install or update. $STORE_APK / $STORE_AAB are the Google Play edition (the .aab is what you upload to Play). Built from ${TARGET:0:7}."
           # A fixed link that always points at the newest build.
           cp "$APK" BurningDisk.apk
           gh release delete latest-build -y --cleanup-tag || true
@@ -168,6 +214,8 @@ jobs:
             {
               echo "### ✅ Build #${{ github.run_number }} passed"
               echo "APK ready to install: $URL"
+              echo
+              cat inspect.md || true
               echo
               grep -ho "XDELTA-VECTOR.*" build.log | sed 's/^XDELTA-VECTOR /- xdelta3 check: /' || true
               echo "- unit tests passed: $(grep -cE "Test > .* PASSED" build.log)"

@@ -55,5 +55,7 @@ object KnownBases {
         "CD16C529" to "Zelda: Ocarina of Time (USA) v1.0",
     )
 
-    fun nameFor(crc32: String): String? = byCrc[crc32.uppercase()]
+    /** No game names in the Play Store edition. */
+    fun nameFor(crc32: String): String? =
+        if (com.burningdisk.app.BuildConfig.STORE_EDITION) null else byCrc[crc32.uppercase()]
 }

@@ -74,7 +74,7 @@ class BoxArt private constructor(private val context: Context) {
      * a cover was found. Network or match failures just return false.
      */
     suspend fun fetchFor(game: Game, library: Library): Boolean = withContext(Dispatchers.IO) {
-        if (game.coverPath != null) return@withContext false
+        if (game.coverPath != null || storeEdition) return@withContext false
         runCatching {
             val names = index(game.system)
             val title = if (game.isHack) game.baseGame ?: game.title else game.title
@@ -95,7 +95,7 @@ class BoxArt private constructor(private val context: Context) {
 
     /** Looks up covers for newly added games without holding up the screen. */
     fun fetchInBackground(games: List<Game>, library: Library) {
-        if (!SettingsStore.get(context).state.value.autoBoxArt || games.isEmpty()) return
+        if (storeEdition || !SettingsStore.get(context).state.value.autoBoxArt || games.isEmpty()) return
         scope.launch { games.forEach { fetchFor(it, library) } }
     }
 
