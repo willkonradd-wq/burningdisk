@@ -99,6 +99,7 @@ import com.burningdisk.app.ui.components.GlassPanel
 import com.burningdisk.app.ui.components.TagChip
 import com.burningdisk.app.ui.components.AppBackground
 import com.burningdisk.app.data.SettingsStore
+import com.burningdisk.app.data.BoxArt
 import com.burningdisk.app.data.UiSounds
 import com.burningdisk.app.ui.theme.Bd
 import java.time.LocalTime
@@ -155,7 +156,10 @@ fun HomeScreen(
                 r.skipped.isNotEmpty() -> "Added ${r.added.size} game(s). Skipped ${r.skipped.size} unsupported file(s)."
                 else -> "Added ${r.added.size} game(s)."
             }
-            if (r != null && r.added.isNotEmpty()) focused = 1
+            if (r != null && r.added.isNotEmpty()) {
+                focused = 1
+                BoxArt.get(context).fetchInBackground(r.added, library)
+            }
             snackbar.showSnackbar(msg)
         }
     }
@@ -329,6 +333,12 @@ fun HomeScreen(
                 }
             },
             onRemoveCover = { scope.launch { library.removeCover(game.id) } },
+            onFindCover = {
+                scope.launch {
+                    val found = BoxArt.get(context).fetchFor(game, library)
+                    if (!found) snackbar.showSnackbar("No box art found for ${game.title}. Try renaming it to the game's full name.")
+                }
+            },
         )
     }
 }
@@ -520,6 +530,7 @@ private fun GameOptionsDialog(
     onDelete: () -> Unit,
     onCover: (Uri) -> Unit,
     onRemoveCover: () -> Unit,
+    onFindCover: () -> Unit,
 ) {
     var title by remember { mutableStateOf(game.title) }
     var tags by remember { mutableStateOf(game.tags.joinToString(", ")) }
@@ -548,6 +559,7 @@ private fun GameOptionsDialog(
                             coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }) { Text(if (game.coverPath == null) "Set box art" else "Change box art") }
                         if (game.coverPath != null) TextButton(onClick = onRemoveCover) { Text("Remove") }
+                        else TextButton(onClick = onFindCover) { Text("Find online") }
                     }
                 }
             }

@@ -60,6 +60,8 @@ import com.burningdisk.app.data.Motion
 import com.burningdisk.app.data.OrientationMode
 import com.burningdisk.app.data.ScreenFilter
 import com.burningdisk.app.data.SettingsStore
+import com.burningdisk.app.data.BoxArt
+import com.burningdisk.app.data.Library
 import com.burningdisk.app.data.GameSystem
 import com.burningdisk.app.game.SkinChoice
 import com.burningdisk.app.data.UiSounds
@@ -104,6 +106,25 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                 Section("Profile") {
                     ProfileEditor(s, store)
+                }
+
+                Section("Box art") {
+                    Toggle(
+                        "Download box art automatically",
+                        "New games get their cover from the free libretro thumbnails library. Hacks use their base game's cover.",
+                        s.autoBoxArt,
+                    ) { v -> set { it.copy(autoBoxArt = v) } }
+                    var boxArtStatus by remember { mutableStateOf<String?>(null) }
+                    SmallButton("Find box art for all games", Icons.Filled.Image) {
+                        boxArtStatus = "Searching…"
+                        scope.launch {
+                            val library = Library.get(context)
+                            val n = BoxArt.get(context).fetchAll(library)
+                            boxArtStatus = if (n == 0) "No new box art found. Games named like the original (e.g. \"Pokemon Emerald\") match best."
+                            else "Found box art for $n game(s)."
+                        }
+                    }
+                    boxArtStatus?.let { Hint(it) }
                 }
 
                 Section("Display") {

@@ -60,6 +60,7 @@ import com.burningdisk.app.data.BaseRom
 import com.burningdisk.app.data.Catalog
 import com.burningdisk.app.data.Game
 import com.burningdisk.app.data.Library
+import com.burningdisk.app.data.BoxArt
 import com.burningdisk.app.data.PendingPatch
 import com.burningdisk.app.patch.PatchFormat
 import com.burningdisk.app.patch.PatchInfo
@@ -254,7 +255,10 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                                     tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
                                     description = hack?.summary,
                                 )
-                            }.onSuccess(onDone).onFailure { error = it.message ?: "Patching failed." }
+                            }.onSuccess { game ->
+                                BoxArt.get(context).fetchInBackground(listOf(game), library)
+                                onDone(game)
+                            }.onFailure { error = it.message ?: "Patching failed." }
                             busy = false
                         }
                     }

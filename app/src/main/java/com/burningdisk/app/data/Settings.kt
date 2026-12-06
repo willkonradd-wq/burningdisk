@@ -76,6 +76,8 @@ data class AppSettings(
     val backgroundDim: Float = 0.45f,
     val backgroundBlur: Boolean = true,
     val showClock: Boolean = true,
+    // Box art
+    val autoBoxArt: Boolean = true,
 )
 
 /** Persists [AppSettings] as JSON in SharedPreferences and exposes it as a flow. */

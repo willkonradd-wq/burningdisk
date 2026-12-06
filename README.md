@@ -27,6 +27,8 @@ The cores are prebuilt libretro cores from [LemuroidCores](https://github.com/Sw
 - **Controller skins:** Glass, Burning, Pocket, Indigo, Super, Fami, Station and Neon, or match each console automatically. The skin fills the space around the game.
 - **Audio:** game sound on/off (also as a placeable in-game button), phone volume, low-latency audio, mute while sped up, mute when headphones disconnect, and soft menu sounds with their own volume.
 - **Profile:** tap the picture in the top right to set your own, and add a name in Settings.
+- **Box art:** covers download automatically from the free libretro thumbnails library (hacks use their base game's cover); set your own any time.
+- **Pause:** the game freezes while the pause menu or layout editor is open.
 - **Saves:** import saves from other emulators (including DS .sav/.dsv), export them as .sav, delete them, and back up or restore every save as one .zip.
 - **Settings:** menu and game orientation, screen filters (sharp, smooth, LCD, CRT), resume where you left off, fast-forward speed, mute, touch-control opacity, size and vibration.
 - **Backgrounds:** six colour themes, waves, embers, gradient or your own picture (with dim and blur), animation speed, and tinting by the selected game.

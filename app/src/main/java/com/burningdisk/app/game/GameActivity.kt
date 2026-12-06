@@ -1,6 +1,7 @@
 package com.burningdisk.app.game
 
 import android.content.res.Configuration
+import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
@@ -52,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -155,10 +157,25 @@ class GameActivity : ComponentActivity() {
         applyAudio()
     }
 
-    /** Sound plays unless muted, or sped up with "Mute while sped up" on. */
+    /** Sound plays unless muted, paused, or sped up with "Mute while sped up" on. */
     private fun applyAudio() {
         if (!::retroView.isInitialized) return
-        retroView.audioEnabled = !gameMuted && !(settings.muteWhenFast && gameSpeed > 1)
+        retroView.audioEnabled = !gameMuted && !paused && !(settings.muteWhenFast && gameSpeed > 1)
+    }
+
+    private var paused = false
+
+    /**
+     * Freezes the game while the pause menu or layout editor is open. The
+     * emulator advances one frame per screen redraw, so switching the view to
+     * redraw only on request stops the game without touching the emulator.
+     * Save states still work while paused (they run as queued GL events).
+     */
+    private fun setPaused(value: Boolean) {
+        if (!::retroView.isInitialized || paused == value) return
+        paused = value
+        retroView.renderMode = if (value) GLSurfaceView.RENDERMODE_WHEN_DIRTY else GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        applyAudio()
     }
 
     /** Headphones unplugged: mute rather than suddenly play out loud. */
@@ -256,6 +273,10 @@ class GameActivity : ComponentActivity() {
                     maybeResume()
                 }
             }
+        }
+
+        lifecycleScope.launch {
+            snapshotFlow { menuOpen || editing }.collect { setPaused(it) }
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -412,7 +433,7 @@ class GameActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(game.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(game.system.fullName, color = Bd.Muted, fontSize = 12.sp)
+                Text("Paused · ${game.system.fullName}", color = Bd.Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
                 MenuItem("Resume") { menuOpen = false }
                 MenuItem("Save state") { saveState(); menuOpen = false }
