@@ -61,6 +61,8 @@ import com.burningdisk.app.data.OrientationMode
 import com.burningdisk.app.data.ScreenFilter
 import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.data.BoxArt
+import com.burningdisk.app.data.SnesCore
+import com.burningdisk.app.data.storeEdition
 import com.burningdisk.app.data.Library
 import com.burningdisk.app.data.GameSystem
 import com.burningdisk.app.game.SkinChoice
@@ -108,7 +110,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     ProfileEditor(s, store)
                 }
 
-                Section("Box art") {
+                if (!storeEdition) Section("Box art") {
                     Toggle(
                         "Download box art automatically",
                         "New games get their cover from the free libretro thumbnails library. Hacks use their base game's cover.",
@@ -136,6 +138,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
 
                 Section("Gameplay") {
+                    if (!storeEdition) {
+                        Choice("SNES emulator", SnesCore.entries, s.snesCore, { it.label }) { v -> set { it.copy(snesCore = v) } }
+                        Hint("bsnes is more accurate but uses more battery. Save states don't carry over between the two; in-game saves do.")
+                    }
                     Toggle(
                         "Resume where you left off",
                         "Saves a quick state when you leave a game and picks up from it next time.",

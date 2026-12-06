@@ -83,7 +83,8 @@ import com.burningdisk.app.data.Library
 import com.burningdisk.app.data.ScreenFilter
 import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.data.aspect
-import com.burningdisk.app.data.optionsFor
+import com.burningdisk.app.data.coreFor
+import com.burningdisk.app.data.coreOptions
 import com.burningdisk.app.ui.theme.Bd
 import com.burningdisk.app.ui.theme.BurningDiskTheme
 import com.swordfish.libretrodroid.GLRetroView
@@ -224,11 +225,11 @@ class GameActivity : ComponentActivity() {
         padLayout = layouts.resolve(game, portrait)
         val sram = library.sramFile(game.id).takeIf { it.exists() }?.readBytes()
         val data = GLRetroViewData(this).apply {
-            coreFilePath = game.system.coreLibrary
+            coreFilePath = game.system.coreFor(settings.snesCore)
             gameFilePath = game.path
             systemDirectory = library.systemDir.absolutePath
             savesDirectory = library.savesDir.absolutePath
-            variables = game.system.optionsFor(portrait).map { Variable(it.key, it.value) }.toTypedArray()
+            variables = game.system.coreOptions(settings.snesCore, portrait).map { Variable(it.key, it.value) }.toTypedArray()
             saveRAMState = sram
             shader = shaderFor(filter)
             viewportAlignment = if (portrait) ViewportAlignment.TOP else ViewportAlignment.CENTER
@@ -404,7 +405,7 @@ class GameActivity : ComponentActivity() {
         if (editing) draft = padLayout
         retroView.viewportAlignment = if (portrait) ViewportAlignment.TOP else ViewportAlignment.CENTER
         if (game.system == GameSystem.NDS) {
-            retroView.updateVariables(*game.system.optionsFor(portrait).map { Variable(it.key, it.value) }.toTypedArray())
+            retroView.updateVariables(*game.system.coreOptions(settings.snesCore, portrait).map { Variable(it.key, it.value) }.toTypedArray())
         }
     }
 

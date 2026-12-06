@@ -9,7 +9,7 @@ An Android emulator front end for ROM hacks and classic games, with a red, PS4-s
 | Game Boy / Game Boy Color | Gambatte |
 | Game Boy Advance | mGBA |
 | NES | FCEUmm |
-| SNES | Snes9x |
+| SNES | Snes9x or bsnes (full edition), bsnes (Play edition) |
 | Nintendo 64 | Mupen64Plus-Next |
 | Nintendo DS | DeSmuME |
 | PlayStation | PCSX ReARMed |
@@ -32,6 +32,10 @@ The cores are prebuilt libretro cores from [LemuroidCores](https://github.com/Sw
 - **Saves:** import saves from other emulators (including DS .sav/.dsv), export them as .sav, delete them, and back up or restore every save as one .zip.
 - **Settings:** menu and game orientation, screen filters (sharp, smooth, LCD, CRT), resume where you left off, fast-forward speed, mute, touch-control opacity, size and vibration.
 - **Backgrounds:** six colour themes, waves, embers, gradient or your own picture (with dim and blur), animation speed, and tinting by the selected game.
+
+## Editions
+
+Two editions are built from the same code: the **full** edition (everything, for you and friends) and a **Google Play** edition without the hack catalog, box-art downloads or the non-commercial Snes9x. See [docs/PLAY_STORE.md](docs/PLAY_STORE.md).
 
 ## Installing
 

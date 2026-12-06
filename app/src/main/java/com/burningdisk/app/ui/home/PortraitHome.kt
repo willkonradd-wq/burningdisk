@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.burningdisk.app.data.Game
 import com.burningdisk.app.data.blurb
+import com.burningdisk.app.data.storeEdition
 import com.burningdisk.app.ui.components.CartridgeArt
 import com.burningdisk.app.ui.components.TagChip
 import com.burningdisk.app.ui.theme.Bd
@@ -313,7 +314,7 @@ private fun EmptyDetails(hasGames: Boolean, onImport: () -> Unit, onPatch: () ->
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Import games", Icons.Filled.Add, primary = true, onClick = onImport)
             PillButton("Patch a hack", Icons.Filled.AutoFixHigh, onClick = onPatch)
-            PillButton("Browse hacks", Icons.Filled.Explore, onClick = onDiscover)
+            if (!storeEdition) PillButton("Browse hacks", Icons.Filled.Explore, onClick = onDiscover)
         }
     }
 }

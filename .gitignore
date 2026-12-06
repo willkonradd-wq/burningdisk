@@ -6,6 +6,9 @@ local.properties
 .DS_Store
 # Emulator cores are downloaded at build time (see .github/workflows/build.yml).
 app/src/main/jniLibs/
+app/src/full/jniLibs/
+bsnes/
+bsnes.zip
 cores/
 build.log
 comment.md

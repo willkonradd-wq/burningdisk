@@ -100,6 +100,7 @@ import com.burningdisk.app.ui.components.TagChip
 import com.burningdisk.app.ui.components.AppBackground
 import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.data.BoxArt
+import com.burningdisk.app.data.storeEdition
 import com.burningdisk.app.data.UiSounds
 import com.burningdisk.app.ui.theme.Bd
 import java.time.LocalTime
@@ -299,7 +300,7 @@ fun HomeScreen(
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillButton("Import games", Icons.Filled.Add, primary = true) { importGames() }
                     PillButton("Patch a hack", Icons.Filled.AutoFixHigh) { onPatch() }
-                    PillButton("Browse hacks", Icons.Filled.Explore) { onDiscover() }
+                    if (!storeEdition) PillButton("Browse hacks", Icons.Filled.Explore) { onDiscover() }
                 }
                 Spacer(Modifier.height(12.dp))
                 GlassPanel(Modifier.widthIn(max = 520.dp)) {
@@ -359,7 +360,7 @@ private fun TopBar(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            FunctionIcon(Icons.Filled.Explore, "Discover", onDiscover)
+            if (!storeEdition) FunctionIcon(Icons.Filled.Explore, "Discover", onDiscover)
             FunctionIcon(Icons.Filled.AutoFixHigh, "Patch", onPatch)
             FunctionIcon(Icons.Filled.Save, "Saves", onSaves)
             FunctionIcon(Icons.Filled.Inventory2, "Base ROMs", onBaseRoms)
@@ -559,7 +560,7 @@ private fun GameOptionsDialog(
                             coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }) { Text(if (game.coverPath == null) "Set box art" else "Change box art") }
                         if (game.coverPath != null) TextButton(onClick = onRemoveCover) { Text("Remove") }
-                        else TextButton(onClick = onFindCover) { Text("Find online") }
+                        else if (!storeEdition) TextButton(onClick = onFindCover) { Text("Find online") }
                     }
                 }
             }

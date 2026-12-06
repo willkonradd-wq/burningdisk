@@ -67,6 +67,7 @@ data class AppSettings(
     val haptics: Boolean = true,
     val autoHidePad: Boolean = true,
     val padSkin: SkinChoice = SkinChoice.AUTO,
+    val snesCore: SnesCore = SnesCore.SNES9X,
     // Home background
     val palette: Palette = Palette.CRIMSON,
     val background: BackgroundStyle = BackgroundStyle.WAVES,
