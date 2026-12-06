@@ -43,6 +43,8 @@ class Library private constructor(private val context: Context) {
         if (dbFile.exists()) json.decodeFromString(LibraryData.serializer(), dbFile.readText())
         else LibraryData()
     } catch (e: Exception) {
+        // Never silently wipe the library: keep the unreadable file so it can be recovered.
+        runCatching { dbFile.copyTo(File(root, "library.unreadable-${System.currentTimeMillis()}.json")) }
         LibraryData()
     }
 
@@ -74,7 +76,8 @@ class Library private constructor(private val context: Context) {
         val dir = File(stagingRoot, UUID.randomUUID().toString()).apply { mkdirs() }
         val files = mutableListOf<File>()
         for (uri in uris) {
-            val name = displayName(uri)
+            // Only the file name: a hostile provider can't make us write outside the folder.
+            val name = File(displayName(uri)).name.ifEmpty { "file" }
             if (Archives.kind(name) != null) {
                 var temp: File? = null
                 try {
@@ -194,7 +197,7 @@ class Library private constructor(private val context: Context) {
     /** Loads a picked patch; for a .zip/.7z, every patch inside it (the user picks one). */
     suspend fun loadPatches(uri: Uri): List<PatchFile> = withContext(Dispatchers.IO) {
         patchDir.deleteRecursively()
-        val name = displayName(uri)
+        val name = File(displayName(uri)).name.ifEmpty { "patch" }
         val dir = File(patchDir, UUID.randomUUID().toString()).apply { mkdirs() }
         if (Archives.kind(name) == null) {
             val f = File(dir, name)
@@ -295,6 +298,12 @@ class Library private constructor(private val context: Context) {
         File(savesDir, "$id.srm").delete()
         File(statesDir, "$id.state").delete()
         File(statesDir, "$id.resume.state").delete()
+        if (game.system == GameSystem.NDS) {
+            // DeSmuME keeps DS saves next to the ROM name instead of the game id.
+            val base = File(game.path).name.substringBeforeLast('.')
+            File(savesDir, "$base.dsv").delete()
+            File(savesDir, "$base.sav").delete()
+        }
         game.coverPath?.let { File(it).delete() }
         ControlLayouts.get(context).forgetGame(id)
         update { d -> d.copy(games = d.games.filterNot { it.id == id }) }

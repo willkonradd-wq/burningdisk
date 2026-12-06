@@ -158,4 +158,56 @@ class PatcherTest {
     fun unknownFileIsRejected() {
         assertThrows(PatchException::class.java) { Patcher.inspect(bytes(1, 2, 3, 4)) }
     }
+
+    // ------------------------------------------------- streaming (big ROMs)
+
+    private fun streamed(source: ByteArray, patch: ByteArray): ByteArray {
+        val dir = kotlin.io.path.createTempDirectory("stream").toFile()
+        val src = java.io.File(dir, "base.bin").apply { writeBytes(source) }
+        val out = java.io.File(dir, "out.bin")
+        Patcher.applyToFile(src, patch, out, streamAbove = 0)
+        return out.readBytes()
+    }
+
+    @Test
+    fun streamingIpsMatchesInMemory() {
+        val source = ByteArray(16)
+        val patch = ByteArrayOutputStream().apply {
+            write("PATCH".toByteArray())
+            write(bytes(0, 0, 2, 0, 3, 1, 2, 3))
+            write(bytes(0, 0, 10, 0, 0, 0, 4, 7))
+            write(bytes(0, 0, 16, 0, 2, 9, 9))
+            write("EOF".toByteArray())
+        }.toByteArray()
+        assertArrayEquals(Patcher.apply(source, patch), streamed(source, patch))
+        val trunc = ByteArrayOutputStream().apply {
+            write("PATCH".toByteArray()); write(bytes(0, 0, 0, 0, 1, 1)); write("EOF".toByteArray()); write(bytes(0, 0, 8))
+        }.toByteArray()
+        val big = ByteArray(32) { 5 }
+        assertArrayEquals(Patcher.apply(big, trunc), streamed(big, trunc))
+    }
+
+    @Test
+    fun streamingBpsMatchesInMemory() {
+        val patch = bpsPatch(bpsSource, bpsTarget)
+        assertArrayEquals(bpsTarget, streamed(bpsSource, patch))
+        assertThrows(PatchException::class.java) { streamed(ByteArray(16) { 1 }, patch) }
+    }
+
+    @Test
+    fun streamingUpsMatchesInMemory() {
+        val source = ByteArray(8) { 0x10 }
+        // Grows the file too: target is 10 bytes.
+        val target = bytes(0x10, 0x10, 0x11, 0x13, 0x10, 0x10, 0x10, 0x10, 0x00, 0x05)
+        val body = ByteArrayOutputStream().apply {
+            write("UPS1".toByteArray())
+            varint(8); varint(10)
+            varint(2); write(bytes(0x01, 0x03, 0x00))
+            varint(4); write(bytes(0x05, 0x00))
+            le32(crc(source)); le32(crc(target))
+        }.toByteArray()
+        val patch = ByteArrayOutputStream().apply { write(body); le32(crc(body)) }.toByteArray()
+        assertArrayEquals(target, Patcher.apply(source, patch))
+        assertArrayEquals(target, streamed(source, patch))
+    }
 }

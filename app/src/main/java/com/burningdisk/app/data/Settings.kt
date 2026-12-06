@@ -88,9 +88,14 @@ class SettingsStore private constructor(private val context: Context) {
     /** Bumped whenever the background image file changes, so it gets reloaded. */
     val imageVersion = MutableStateFlow(0)
 
-    private fun load(): AppSettings = runCatching {
-        prefs.getString("json", null)?.let { json.decodeFromString(AppSettings.serializer(), it) }
-    }.getOrNull() ?: AppSettings()
+    private fun load(): AppSettings {
+        val raw = prefs.getString("json", null) ?: return AppSettings()
+        return runCatching { json.decodeFromString(AppSettings.serializer(), raw) }.getOrElse {
+            // Keep the unreadable copy rather than losing everything on the next save.
+            prefs.edit().putString("json.unreadable", raw).apply()
+            AppSettings()
+        }
+    }
 
     fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_state.value)

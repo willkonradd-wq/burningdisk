@@ -68,15 +68,22 @@ object Patcher {
     }
 
     /**
-     * Patches straight from file to file. xdelta streams through a memory-mapped
-     * base ROM so large DS games don't run the phone out of memory.
+     * Patches straight from file to file. Large ROMs and xdelta patches stream
+     * through memory-mapped files so big DS games don't run the phone out of memory.
      */
-    fun applyToFile(sourceFile: java.io.File, patch: ByteArray, outFile: java.io.File) {
+    fun applyToFile(
+        sourceFile: java.io.File,
+        patch: ByteArray,
+        outFile: java.io.File,
+        streamAbove: Long = 32L shl 20,
+    ) {
         try {
-            if (detect(patch) == PatchFormat.XDELTA) {
-                FileSource(sourceFile).use { src -> FileTarget(outFile).use { dst -> Xdelta.apply(src, patch, dst) } }
-            } else {
-                outFile.writeBytes(apply(sourceFile.readBytes(), patch))
+            when {
+                detect(patch) == PatchFormat.XDELTA ->
+                    FileSource(sourceFile).use { src -> FileTarget(outFile).use { dst -> Xdelta.apply(src, patch, dst) } }
+                // Big ROMs (DS games are up to 512 MB) are patched straight on disk.
+                sourceFile.length() > streamAbove -> StreamingPatcher.apply(sourceFile, patch, outFile)
+                else -> outFile.writeBytes(apply(sourceFile.readBytes(), patch))
             }
         } catch (e: Throwable) {
             outFile.delete()
@@ -227,12 +234,12 @@ object Patcher {
 
     // ------------------------------------------------------------ helpers
 
-    private fun wrongBase(expectedCrc: Long) = PatchException(
+    internal fun wrongBase(expectedCrc: Long) = PatchException(
         "This patch needs a different base ROM (CRC32 ${Checksums.crc32Hex(expectedCrc)}). " +
             "Check the hack's instructions for the exact version.",
     )
 
-    private fun checkPatchCrc(patch: ByteArray) {
+    internal fun checkPatchCrc(patch: ByteArray) {
         val stored = readLe32(patch, patch.size - 4)
         val actual = java.util.zip.CRC32().apply { update(patch, 0, patch.size - 4) }.value
         if (stored != actual) throw PatchException("The patch file is damaged (checksum mismatch). Try downloading it again.")
@@ -241,14 +248,14 @@ object Patcher {
     private fun ByteArray.startsWith(magic: String): Boolean =
         size >= magic.length && magic.indices.all { this[it] == magic[it].code.toByte() }
 
-    private fun u8(b: ByteArray, i: Int) = b[i].toInt() and 0xFF
+    internal fun u8(b: ByteArray, i: Int) = b[i].toInt() and 0xFF
 
-    private fun readLe32(b: ByteArray, i: Int): Long =
+    internal fun readLe32(b: ByteArray, i: Int): Long =
         (u8(b, i).toLong()) or (u8(b, i + 1).toLong() shl 8) or
             (u8(b, i + 2).toLong() shl 16) or (u8(b, i + 3).toLong() shl 24)
 
     /** Byuu-style variable-length number used by both UPS and BPS. */
-    private class Reader(val b: ByteArray, var pos: Int) {
+    internal class Reader(val b: ByteArray, var pos: Int) {
         fun varint(): Long {
             var value = 0L
             var shift = 1L
