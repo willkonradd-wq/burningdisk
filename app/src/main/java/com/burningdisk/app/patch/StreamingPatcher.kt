@@ -128,7 +128,8 @@ internal object StreamingPatcher {
         val r = Patcher.Reader(patch, 4)
         val srcSize = r.varint()
         val dstSize = r.varint()
-        r.pos += r.varint().toInt() // metadata
+        val metaSize = r.varint().toInt() // read first: `r.pos += r.varint()` would use the old position
+        r.pos += metaSize
         val srcCrc = Patcher.readLe32(patch, patch.size - 12)
         val dstCrc = Patcher.readLe32(patch, patch.size - 8)
         if (source.length() != srcSize || crcOf(source) != srcCrc) throw Patcher.wrongBase(srcCrc)

@@ -121,9 +121,9 @@ private fun outline(spec: CartSpec, s: Size): Path {
         path.lineTo(w - ti, cr)                     // cut corner (or none)
         if (ti > 0f) path.lineTo(w, h * 0.18f)      // N64 shoulder slope
         path.lineTo(w, h - r)
-        path.quadraticBezierTo(w, h, w - r, h)
+        path.quadraticTo(w, h, w - r, h)
         path.lineTo(r, h)
-        path.quadraticBezierTo(0f, h, 0f, h - r)
+        path.quadraticTo(0f, h, 0f, h - r)
         if (ti > 0f) path.lineTo(0f, h * 0.18f)
         path.lineTo(ti, cl)
         path.close()
