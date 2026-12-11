@@ -79,6 +79,9 @@ data class AppSettings(
     val showClock: Boolean = true,
     // Box art
     val autoBoxArt: Boolean = true,
+    // TV casting (friends edition): the Cast receiver ID from cast.google.com/publish
+    val castAppId: String = "",
+    val castShowStats: Boolean = true,
 )
 
 /** Persists [AppSettings] as JSON in SharedPreferences and exposes it as a flow. */

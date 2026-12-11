@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +75,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.burningdisk.app.cast.CastPhase
+import com.burningdisk.app.cast.TvCaster
+import com.burningdisk.app.cast.createTvCaster
 import com.burningdisk.app.data.AppSettings
+import com.burningdisk.app.data.storeEdition
 import com.burningdisk.app.data.ControlLayouts
 import com.burningdisk.app.data.PadLayout
 import com.burningdisk.app.data.Game
@@ -120,6 +125,10 @@ class GameActivity : ComponentActivity() {
     private var gameMuted by mutableStateOf(false)
     private var skinChoice by mutableStateOf(SkinChoice.AUTO)
     private var filter by mutableStateOf(ScreenFilter.AUTO)
+
+    // TV casting (friends edition): null until the receiver ID is set in Settings.
+    private var caster: TvCaster? = null
+    private var castPicker by mutableStateOf(false)
 
     // Touch-control layout: the one in use, and a working copy while editing.
     private lateinit var layouts: ControlLayouts
@@ -241,6 +250,12 @@ class GameActivity : ComponentActivity() {
             audioEnabled = !gameMuted
         }
         lifecycle.addObserver(retroView)
+        if (!storeEdition) {
+            caster = createTvCaster(this, settings.castAppId)?.also {
+                it.attach(retroView)
+                it.setTvStats(settings.castShowStats)
+            }
+        }
         // Added after the view, so on pause this runs first, while the emulator
         // is still running and can hand over its save data.
         lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -269,9 +284,12 @@ class GameActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             retroView.getGLRetroEvents().collect {
-                if (it is GLRetroView.GLRetroEvents.FrameRendered && !ready) {
-                    ready = true
-                    maybeResume()
+                if (it is GLRetroView.GLRetroEvents.FrameRendered) {
+                    caster?.onFrame()
+                    if (!ready) {
+                        ready = true
+                        maybeResume()
+                    }
                 }
             }
         }
@@ -393,7 +411,9 @@ class GameActivity : ComponentActivity() {
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White.copy(alpha = 0.85f)) }
 
+                caster?.let { CastBadge(it, Modifier.align(Alignment.TopStart).padding(10.dp)) }
                 if (menuOpen) PauseMenu()
+                if (castPicker) CastPicker()
             }
         }
     }
@@ -445,6 +465,10 @@ class GameActivity : ComponentActivity() {
                     filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
                     retroView.shader = shaderFor(filter)
                 }
+                if (!storeEdition) {
+                    val casting = caster?.status?.collectAsState()?.value?.phase.let { it == CastPhase.STREAMING || it == CastPhase.CONNECTING }
+                    MenuItem(if (casting) "TV: connected" else "Cast to TV") { menuOpen = false; castPicker = true }
+                }
                 MenuItem("Edit control layout") {
                     draft = padLayout
                     selectedControl = null
@@ -457,6 +481,9 @@ class GameActivity : ComponentActivity() {
             }
         }
     }
+
+    @Composable
+    private fun CastPicker() = CastPickerDialog(caster) { castPicker = false }
 
     /** Toolbar shown while moving controls around. */
     @OptIn(ExperimentalLayoutApi::class)
@@ -603,6 +630,8 @@ class GameActivity : ComponentActivity() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(noisyReceiver) }
+        caster?.release()
+        caster = null
         super.onDestroy()
     }
 

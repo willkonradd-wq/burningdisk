@@ -1,0 +1,191 @@
+package com.burningdisk.app.game
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.burningdisk.app.cast.CastPhase
+import com.burningdisk.app.cast.CastStatus
+import com.burningdisk.app.cast.TvCaster
+import com.burningdisk.app.ui.theme.Bd
+
+/** Small pill in the corner while a TV is connected. */
+@Composable
+fun CastBadge(caster: TvCaster, modifier: Modifier = Modifier) {
+    val status by caster.status.collectAsState()
+    val text = when (status.phase) {
+        CastPhase.STREAMING -> listOfNotNull(
+            "TV",
+            status.tvFps?.let { "$it fps" },
+            status.latencyMs?.let { "~$it ms" },
+        ).joinToString(" · ")
+        CastPhase.CONNECTING -> "Connecting to TV…"
+        else -> return
+    }
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.CastConnected, null, tint = Bd.Flame, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = Color.White, fontSize = 11.sp)
+    }
+}
+
+/** Pick a TV, see how the stream is doing, or stop casting. */
+@Composable
+fun CastPickerDialog(caster: TvCaster?, onClose: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable(onClick = onClose),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .width(320.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Bd.Night)
+                .clickable(interactionSource = null, indication = null) {}
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Cast, null, tint = Bd.Flame)
+                Spacer(Modifier.width(8.dp))
+                Text("Cast to TV", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (caster == null) {
+                Muted("Add your Cast receiver ID first: Settings → TV casting. Then reopen this game.")
+            } else {
+                CasterBody(caster)
+            }
+            Spacer(Modifier.height(4.dp))
+            Button("Done", onClose)
+        }
+    }
+}
+
+@Composable
+private fun CasterBody(caster: TvCaster) {
+    DisposableEffect(caster) {
+        caster.startDiscovery()
+        onDispose { caster.stopDiscovery() }
+    }
+    val status by caster.status.collectAsState()
+    val devices by caster.devices.collectAsState()
+
+    when (status.phase) {
+        CastPhase.STREAMING -> Streaming(status, caster)
+        CastPhase.CONNECTING -> {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = Bd.Flame, strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(status.message ?: "Connecting…", color = Color.White, fontSize = 14.sp)
+            }
+            Button("Cancel") { caster.disconnect() }
+        }
+        CastPhase.IDLE, CastPhase.ERROR -> {
+            status.message?.let {
+                Text(it, color = if (status.phase == CastPhase.ERROR) Bd.Gold else Bd.Muted, fontSize = 13.sp)
+            }
+            if (devices.isEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Bd.Muted, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Looking for TVs…", color = Color.White, fontSize = 14.sp)
+                }
+                Muted("Your phone and the TV need to be on the same Wi-Fi, and the TV needs Google Cast (Chromecast built-in).")
+            } else {
+                Muted("TVs on this Wi-Fi:")
+                devices.forEach { d ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .clickable { caster.connect(d) }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Cast, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(d.name, color = Color.White, fontSize = 15.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Streaming(status: CastStatus, caster: TvCaster) {
+    Text("Playing on ${status.deviceName ?: "the TV"}", color = Color.White, fontSize = 15.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Stat("TV frame rate", status.tvFps?.let { "$it fps" } ?: "…")
+        Stat("Delay", status.latencyMs?.let { "~$it ms" } ?: "measuring…")
+    }
+    status.detail?.let { Muted(it) }
+    status.resolution?.let { Muted("Picture sent at $it") }
+    Muted("Controls stay on your phone. Sound plays from the phone for now.")
+    Button("Stop casting") { caster.disconnect() }
+}
+
+@Composable
+private fun Stat(label: String, value: String) {
+    Column(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(value, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = Bd.Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun Muted(text: String) = Text(text, color = Bd.Muted, fontSize = 12.sp)
+
+@Composable
+private fun Button(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Color.White,
+        fontSize = 15.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.White.copy(alpha = 0.1f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+    )
+}

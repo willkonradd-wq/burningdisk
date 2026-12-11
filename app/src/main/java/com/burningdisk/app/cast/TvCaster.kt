@@ -1,0 +1,51 @@
+package com.burningdisk.app.cast
+
+import android.view.SurfaceView
+import kotlinx.coroutines.flow.StateFlow
+
+/** A TV (or other Cast screen) found on the Wi-Fi. */
+data class TvDevice(val id: String, val name: String)
+
+enum class CastPhase { IDLE, CONNECTING, STREAMING, ERROR }
+
+/** What the casting UI shows. Numbers are null until the TV has reported them. */
+data class CastStatus(
+    val phase: CastPhase = CastPhase.IDLE,
+    val deviceName: String? = null,
+    val message: String? = null,
+    /** Frames per second the TV is actually showing. */
+    val tvFps: Int? = null,
+    /** Estimated delay from the phone drawing a frame to the TV showing it. */
+    val latencyMs: Int? = null,
+    /** How the estimate breaks down, for the test readout. */
+    val detail: String? = null,
+    val resolution: String? = null,
+)
+
+/**
+ * Sends just the game picture to a TV while the controls stay on the phone.
+ * Only the friends ("full") edition has a real implementation; see
+ * [createTvCaster].
+ */
+interface TvCaster {
+    val status: StateFlow<CastStatus>
+    val devices: StateFlow<List<TvDevice>>
+
+    /** Start looking for TVs (while the picker is open). */
+    fun startDiscovery()
+    fun stopDiscovery()
+
+    fun connect(device: TvDevice)
+    fun disconnect()
+
+    /** The view whose picture is sent. */
+    fun attach(view: SurfaceView)
+
+    /** Called after every emulator frame; grabs it if a TV is watching. */
+    fun onFrame()
+
+    /** Show the speed readout on the TV too. */
+    fun setTvStats(show: Boolean)
+
+    fun release()
+}
