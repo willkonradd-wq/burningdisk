@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BurningDisk Screen</title>
+<!-- The TV side of BurningDisk casting. Google Cast opens this page on the TV;
+     the game picture then arrives over a direct WebRTC link from the phone. -->
+<script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: "Roboto", "Helvetica Neue", Arial, sans-serif; color: #fff; }
+  #game { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: none; }
+  body.live #game { display: block; }
+  body.live #idle { display: none; }
+
+  #idle {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+    background: radial-gradient(ellipse at 50% 120%, #ff5a1f 0%, #b3121b 30%, #3a0508 62%, #0b0102 100%);
+  }
+  #idle img { width: 170px; height: 170px; image-rendering: pixelated; filter: drop-shadow(0 0 40px rgba(255,120,40,.55)); }
+  #idle h1 { margin: 0; font-size: 64px; font-weight: 800; letter-spacing: 1px; }
+  #idle h1 span { color: #ff7a2e; }
+  #status { font-size: 26px; color: rgba(255,255,255,.8); }
+  #tip { font-size: 18px; color: rgba(255,255,255,.5); max-width: 900px; text-align: center; line-height: 1.5; }
+
+  #stats {
+    position: absolute; top: 24px; right: 32px; padding: 10px 16px; border-radius: 10px;
+    background: rgba(0,0,0,.6); font: 18px/1.5 "Roboto Mono", monospace; color: #fff; display: none; white-space: pre;
+  }
+  body.live.showStats #stats { display: block; }
+</style>
+</head>
+<body>
+  <div id="idle">
+    <img src="../play/icon-512.png" alt="">
+    <h1>Burning<span>Disk</span></h1>
+    <div id="status">Waiting for your phone…</div>
+    <div id="tip">Start a game on your phone, open the pause menu and pick <b>Cast to TV</b>. Your phone stays the controller.</div>
+  </div>
+  <video id="game" autoplay muted playsinline disablepictureinpicture></video>
+  <div id="stats"></div>
+
+<script>
+'use strict';
+const NS = 'urn:x-cast:com.burningdisk.screen';
+const RID = Math.random().toString(36).slice(2, 10);  // this copy of the page
+const video = document.getElementById('game');
+const statusEl = document.getElementById('status');
+const statsEl = document.getElementById('stats');
+
+const ctx = cast.framework.CastReceiverContext.getInstance();
+let pc = null;
+let offerId = null;
+let phone = undefined;  // sender id of the phone we're streaming from
+let statsTimer = null;
+let last = null;
+let pending = [];
+
+function send(msg, to) {
+  try { ctx.sendCustomMessage(NS, to === undefined ? phone : to, msg); } catch (e) { console.warn('send', e); }
+}
+
+function setStatus(text) { statusEl.textContent = text; }
+
+function closePeer() {
+  if (statsTimer) clearInterval(statsTimer);
+  statsTimer = null;
+  last = null;
+  pending = [];
+  if (pc) { try { pc.close(); } catch (e) {} }
+  pc = null;
+  video.srcObject = null;
+  document.body.classList.remove('live');
+}
+
+/** Ask the browser to play frames the moment they arrive instead of buffering. */
+function lowLatency(receiver) {
+  try { if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0; } catch (e) {}
+  try { if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0; } catch (e) {}
+}
+
+async function onOffer(msg, senderId) {
+  closePeer();
+  phone = senderId;
+  offerId = msg.id;
+  document.body.classList.toggle('showStats', msg.stats !== false);
+  setStatus('Connecting the picture…');
+
+  pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  const mine = pc;
+  pc.onicecandidate = (e) => {
+    if (e.candidate && mine === pc) {
+      send({ type: 'candidate', id: offerId, candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex });
+    }
+  };
+  pc.ontrack = (e) => {
+    lowLatency(e.receiver);
+    video.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+    video.play().catch(() => {});
+  };
+  pc.onconnectionstatechange = () => {
+    if (mine !== pc) return;
+    const s = pc.connectionState;
+    if (s === 'connected') {
+      document.body.classList.add('live');
+      pc.getReceivers().forEach(lowLatency);
+    } else if (s === 'failed') {
+      document.body.classList.remove('live');
+      setStatus("Can't reach the phone directly on this Wi-Fi.");
+    } else if (s === 'disconnected') {
+      setStatus('Picture interrupted…');
+    }
+  };
+
+  await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+  for (const c of pending) { try { await pc.addIceCandidate(c); } catch (e) {} }
+  pending = [];
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  send({ type: 'answer', id: offerId, sdp: pc.localDescription.sdp });
+  statsTimer = setInterval(reportStats, 1000);
+}
+
+async function onCandidate(msg) {
+  if (msg.id !== offerId) return;
+  const c = { candidate: msg.candidate, sdpMid: msg.sdpMid, sdpMLineIndex: msg.sdpMLineIndex };
+  if (!pc || !pc.remoteDescription) { pending.push(c); return; }
+  try { await pc.addIceCandidate(c); } catch (e) { console.warn('candidate', e); }
+}
+
+/** Once a second: how many frames we show and how long each waits and decodes. */
+async function reportStats() {
+  if (!pc) return;
+  const report = await pc.getStats();
+  let v = null;
+  report.forEach((s) => { if (s.type === 'inbound-rtp' && s.kind === 'video') v = s; });
+  if (!v) return;
+  const now = performance.now();
+  const out = { type: 'stats', size: v.frameWidth ? `${v.frameWidth}×${v.frameHeight}` : '' };
+  if (last) {
+    const dt = (now - last.t) / 1000;
+    const decoded = v.framesDecoded - last.framesDecoded;
+    const emitted = (v.jitterBufferEmittedCount || 0) - (last.jitterBufferEmittedCount || 0);
+    out.fps = v.framesPerSecond != null ? v.framesPerSecond : decoded / dt;
+    if (emitted > 0) out.jitterMs = ((v.jitterBufferDelay || 0) - (last.jitterBufferDelay || 0)) / emitted * 1000;
+    if (decoded > 0) out.decodeMs = ((v.totalDecodeTime || 0) - (last.totalDecodeTime || 0)) / decoded * 1000;
+    out.dropped = (v.framesDropped || 0) - (last.framesDropped || 0);
+    send(out);
+    statsEl.textContent =
+      `${Math.round(out.fps || 0)} fps   ${out.size}\n` +
+      `buffer ${out.jitterMs != null ? out.jitterMs.toFixed(0) : '–'} ms   decode ${out.decodeMs != null ? out.decodeMs.toFixed(1) : '–'} ms` +
+      (out.dropped ? `\ndropped ${out.dropped}` : '');
+  }
+  last = { t: now, framesDecoded: v.framesDecoded || 0, jitterBufferEmittedCount: v.jitterBufferEmittedCount,
+           jitterBufferDelay: v.jitterBufferDelay, totalDecodeTime: v.totalDecodeTime, framesDropped: v.framesDropped };
+}
+
+ctx.addCustomMessageListener(NS, (event) => {
+  const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+  switch (msg.type) {
+    case 'hello':
+      phone = event.senderId;
+      setStatus('Phone connected. Starting the picture…');
+      send({ type: 'ready', rid: RID }, event.senderId);
+      break;
+    case 'offer':
+      onOffer(msg, event.senderId).catch((e) => { console.error(e); setStatus('Video setup failed: ' + e.message); });
+      break;
+    case 'candidate':
+      onCandidate(msg);
+      break;
+    case 'showStats':
+      document.body.classList.toggle('showStats', !!msg.show);
+      break;
+  }
+});
+
+ctx.addEventListener(cast.framework.system.EventType.SENDER_DISCONNECTED, (e) => {
+  if (e.senderId === phone) { closePeer(); setStatus('Phone disconnected.'); }
+});
+
+const options = new cast.framework.CastReceiverOptions();
+options.customNamespaces = { [NS]: cast.framework.system.MessageType.JSON };
+options.disableIdleTimeout = true;
+options.skipPlayersLoad = true;
+options.maxInactivity = 3600;
+ctx.addEventListener(cast.framework.system.EventType.READY, () => send({ type: 'ready', rid: RID }, undefined));
+ctx.start(options);
+</script>
+</body>
+</html>

@@ -149,6 +149,33 @@ fun SettingsScreen(onBack: () -> Unit) {
                     ) { v -> set { it.copy(resumeWhereLeft = v) } }
                 }
 
+                if (!storeEdition) Section("TV casting") {
+                    var appId by remember { mutableStateOf(s.castAppId) }
+                    val valid = Regex("[A-Z0-9]{8}").matches(appId)
+                    Hint("Play on a TV with Google Cast built in while your phone stays the controller. Pick Cast to TV from a game's pause menu.")
+                    androidx.compose.material3.OutlinedTextField(
+                        value = appId,
+                        onValueChange = { v ->
+                            appId = v.uppercase().filter { it.isLetterOrDigit() }.take(8)
+                            store.update { it.copy(castAppId = appId) }
+                        },
+                        label = { Text("Cast receiver ID") },
+                        placeholder = { Text("e.g. A1B2C3D4") },
+                        singleLine = true,
+                        isError = appId.isNotEmpty() && !valid,
+                    )
+                    Hint(
+                        when {
+                            appId.isEmpty() -> "The 8-character Application ID from cast.google.com/publish (receiver URL willkonradd-wq.github.io/burningdisk/cast/)."
+                            !valid -> "Should be 8 letters or numbers."
+                            else -> "Ready. If casting was already used since the app opened, close and reopen BurningDisk once."
+                        },
+                    )
+                    Toggle("Show speed readout on the TV", "Frame rate and delay in the corner of the TV, for testing.", s.castShowStats) { v ->
+                        set { it.copy(castShowStats = v) }
+                    }
+                }
+
                 Section("Audio") {
                     Toggle("Game sound", "Turn off to play silently. You can also add a sound button to any game's controls.", !s.muteAudio) { v ->
                         set { it.copy(muteAudio = !v) }
