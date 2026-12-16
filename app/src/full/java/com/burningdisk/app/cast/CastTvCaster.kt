@@ -80,8 +80,12 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     }.onFailure { Log.w(TAG, "Cast unavailable", it) }.getOrNull()
 
     private val router = MediaRouter.getInstance(context)
+    // List every Cast screen, not only ones already known to run our receiver.
+    // Filtering by our app ID hides TVs until Google has synced the new ID to
+    // them, and guest-mode TVs often never report it. Picking a TV still
+    // opens our receiver (CastContext launches [appId]); if that fails we say why.
     private val selector = MediaRouteSelector.Builder()
-        .addControlCategory(CastMediaControlIntent.categoryForCast(appId))
+        .addControlCategory(CastMediaControlIntent.categoryForCast(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID))
         .build()
 
     private var session: CastSession? = null
@@ -129,7 +133,10 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
         override fun onSessionStarting(s: CastSession) = setPhase(CastPhase.CONNECTING, "Opening BurningDisk on the TV…")
         override fun onSessionStarted(s: CastSession, sessionId: String) = onSession(s)
         override fun onSessionStartFailed(s: CastSession, error: Int) =
-            fail("The TV didn't open BurningDisk (code $error). Check the receiver ID in Settings and that it's published.")
+            fail(
+                "The TV found BurningDisk's screen page but couldn't open it (code $error). " +
+                    "Check the receiver ID in Settings, that it's published, and that the TV itself has internet.",
+            )
         override fun onSessionEnding(s: CastSession) {}
         override fun onSessionEnded(s: CastSession, error: Int) {
             teardown()
