@@ -318,6 +318,19 @@ class GameActivity : ComponentActivity() {
 
         val skin = skinChoice.resolve(game.system)
         val layout = if (editing) draft else padLayout
+
+        // While a TV shows the game, the phone becomes just the controller:
+        // held upright, controls across the whole screen, no picture.
+        val castPhase = caster?.status?.collectAsState()?.value?.phase
+        val casting = castPhase == CastPhase.STREAMING || castPhase == CastPhase.CONNECTING
+        LaunchedEffect(casting) {
+            if (casting) {
+                requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            } else {
+                settings.gameOrientation.apply(this@GameActivity)
+            }
+        }
+
         BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(skin.backdrop))) {
             // Portrait: game on top, controls in the space below. The user can
             // shrink and move the picture (handy for one-handed play).
@@ -328,12 +341,35 @@ class GameActivity : ComponentActivity() {
             val boxH = gameHeight * screen.scale
             val fitW = if (boxW / boxH > aspect) boxH * aspect else boxW
             val fitH = if (boxW / boxH > aspect) boxH else boxW / aspect
-            val screenModifier = Modifier
-                .align(BiasAlignment(screen.x * 2 - 1, screen.y * 2 - 1))
-                .size(fitW, fitH)
+            val screenModifier = if (casting) {
+                // Full width, whatever the one-hand layout says, so the TV gets
+                // a sharp picture. It's drawn under the controller backdrop.
+                Modifier.align(Alignment.TopCenter).size(maxWidth, maxWidth / game.system.aspect(true))
+            } else {
+                Modifier
+                    .align(BiasAlignment(screen.x * 2 - 1, screen.y * 2 - 1))
+                    .size(fitW, fitH)
+            }
             AndroidView(factory = { retroView }, modifier = screenModifier)
 
-            if (editing) {
+            if (casting) {
+                // The emulator keeps drawing (the TV needs its frames); this covers it on the phone.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .background(Brush.verticalGradient(skin.backdrop)),
+                ) {
+                    Text(
+                        "Playing on the TV",
+                        color = Color.White.copy(alpha = 0.35f),
+                        fontSize = 13.sp,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 22.dp),
+                    )
+                }
+            }
+
+            if (editing && !casting) {
                 val density = LocalDensity.current
                 val freeW = with(density) { (maxWidth - fitW).toPx() }.coerceAtLeast(1f)
                 val freeH = with(density) { (maxHeight - fitH).toPx() }.coerceAtLeast(1f)
@@ -372,7 +408,9 @@ class GameActivity : ComponentActivity() {
             }
 
             if ((showPad && !menuOpen) || editing) {
-                val padModifier = if (portrait) {
+                val padModifier = if (casting) {
+                    Modifier.fillMaxSize()
+                } else if (portrait) {
                     Modifier.fillMaxWidth().height(maxHeight - gameHeight).align(Alignment.BottomCenter)
                 } else {
                     Modifier.fillMaxSize()
