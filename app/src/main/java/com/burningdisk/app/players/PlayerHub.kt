@@ -1,6 +1,8 @@
 package com.burningdisk.app.players
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.view.KeyEvent
 import com.burningdisk.app.data.PadStyle
 import com.swordfish.libretrodroid.GLRetroView
@@ -20,6 +22,9 @@ interface PlayerInput {
 }
 
 data class RemotePlayer(val id: String, val name: String, val slot: Int, val connected: Boolean)
+
+/** A network friends can join to reach this phone: its Wi-Fi or its own hotspot. */
+data class JoinNetwork(val label: String, val address: String)
 data class JoinRequest(val id: String, val name: String)
 
 /**
@@ -28,7 +33,7 @@ data class JoinRequest(val id: String, val name: String)
  * touch controls; friends take the next free slots once the host allows them.
  */
 class PlayerHub(
-    context: Context,
+    private val context: Context,
     private val style: PadStyle,
     private val gameTitle: String,
     private val input: PlayerInput,
@@ -48,6 +53,11 @@ class PlayerHub(
     val requests: StateFlow<List<JoinRequest>> = _requests.asStateFlow()
     private val _joinUrl = MutableStateFlow<String?>(null)
     val joinUrl: StateFlow<String?> = _joinUrl.asStateFlow()
+    private val _networks = MutableStateFlow<List<JoinNetwork>>(emptyList())
+    val networks: StateFlow<List<JoinNetwork>> = _networks.asStateFlow()
+    private val _network = MutableStateFlow<JoinNetwork?>(null)
+    val network: StateFlow<JoinNetwork?> = _network.asStateFlow()
+    private var token = ""
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
@@ -61,10 +71,10 @@ class PlayerHub(
 
     fun start() {
         if (server != null || maxPlayers < 2) return
-        val token = randomToken()
-        val ip = localAddress()
-        if (ip == null) {
-            _problem.value = "Connect to Wi-Fi (or turn on your hotspot) so friends' phones can reach yours."
+        token = randomToken()
+        refreshNetworks()
+        if (_networks.value.isEmpty()) {
+            _problem.value = "Connect to Wi-Fi or turn on your hotspot so friends' phones can reach yours."
             return
         }
         val s = PlayerServer(page, token, ::onSocket)
@@ -74,7 +84,30 @@ class PlayerHub(
         }
         server = s
         _problem.value = null
-        _joinUrl.value = "http://$ip:${s.port}/?k=$token"
+        updateUrl()
+    }
+
+    /** Look again for Wi-Fi and hotspot (they can be switched on while inviting). */
+    fun refreshNetworks() {
+        val found = joinNetworks(context)
+        _networks.value = found
+        val current = _network.value
+        // Keep the user's pick if it's still there; otherwise prefer the hotspot,
+        // since many TV and guest networks stop phones from reaching each other.
+        _network.value = found.firstOrNull { it.address == current?.address }
+            ?: found.firstOrNull { it.label == HOTSPOT } ?: found.firstOrNull()
+        updateUrl()
+    }
+
+    fun useNetwork(n: JoinNetwork) {
+        _network.value = n
+        updateUrl()
+    }
+
+    private fun updateUrl() {
+        val s = server ?: return
+        val n = _network.value ?: return
+        _joinUrl.value = "http://${n.address}:${s.port}/?k=$token"
     }
 
     fun stop() {
@@ -268,16 +301,30 @@ class PlayerHub(
     }
 
     companion object {
-        /** This phone's address on Wi-Fi, a TV's guest network or its own hotspot. */
-        fun localAddress(): String? = runCatching {
-            val candidates = NetworkInterface.getNetworkInterfaces().toList()
+        const val WIFI = "Wi-Fi / TV"
+        const val HOTSPOT = "Your hotspot"
+
+        /**
+         * This phone's addresses that friends could reach: the Wi-Fi it's joined
+         * (including a TV's guest network) and its own hotspot, if on.
+         */
+        fun joinNetworks(context: Context): List<JoinNetwork> = runCatching {
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            val wifiIfaces = cm.allNetworks.mapNotNull { net ->
+                val caps = cm.getNetworkCapabilities(net) ?: return@mapNotNull null
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) cm.getLinkProperties(net)?.interfaceName else null
+            }.toSet()
+            NetworkInterface.getNetworkInterfaces().toList()
                 .filter { it.isUp && !it.isLoopback }
-                .flatMap { nif -> nif.inetAddresses.toList().filterIsInstance<Inet4Address>().map { nif.name to it } }
-                .filter { (_, a) -> a.isSiteLocalAddress }
-            // Prefer Wi-Fi, then hotspot / Wi-Fi Direct, over anything else (like mobile data).
-            val order = listOf("wlan", "swlan", "ap", "p2p")
-            candidates.sortedBy { (name, _) -> order.indexOfFirst { name.startsWith(it) }.let { if (it < 0) 99 else it } }
-                .firstOrNull()?.second?.hostAddress
-        }.getOrNull()
+                .filter { nif -> listOf("wlan", "swlan", "ap", "p2p", "softap").any { nif.name.startsWith(it) } }
+                .flatMap { nif ->
+                    nif.inetAddresses.toList().filterIsInstance<Inet4Address>().filter { it.isSiteLocalAddress }.map { a ->
+                        JoinNetwork(if (nif.name in wifiIfaces) WIFI else HOTSPOT, a.hostAddress ?: "")
+                    }
+                }
+                .filter { it.address.isNotEmpty() }
+                .distinctBy { it.address }
+                .sortedBy { if (it.label == HOTSPOT) 0 else 1 }
+        }.getOrDefault(emptyList())
     }
 }

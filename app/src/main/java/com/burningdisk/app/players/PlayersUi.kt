@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -45,6 +46,15 @@ fun PlayersPanel(hub: PlayerHub, onClose: () -> Unit) {
     val url by hub.joinUrl.collectAsState()
     val players by hub.players.collectAsState()
     val problem by hub.problem.collectAsState()
+    val networks by hub.networks.collectAsState()
+    val network by hub.network.collectAsState()
+    // Notice a hotspot switched on (or Wi-Fi joined) while the panel is open.
+    LaunchedEffect(hub) {
+        while (true) {
+            kotlinx.coroutines.delay(3000)
+            if (hub.inviting) hub.refreshNetworks()
+        }
+    }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable(onClick = onClose),
@@ -80,7 +90,15 @@ fun PlayersPanel(hub: PlayerHub, onClose: () -> Unit) {
                 ) {
                     Image(qr.asImageBitmap(), "Join code", Modifier.size(210.dp), filterQuality = FilterQuality.None)
                 }
-                Muted("Scan with any phone's camera. They need to be on the same Wi-Fi as you; you'll be asked to allow each new player.")
+                if (networks.size > 1) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        networks.forEach { n -> Small(n.label, primary = n == network) { hub.useNetwork(n) } }
+                    }
+                }
+                Muted(
+                    if (network?.label == PlayerHub.HOTSPOT) "Friends join your hotspot, then scan with their camera. You'll be asked to allow each new player."
+                    else "Friends join the same Wi-Fi as you, then scan with their camera. If their page won't load, that Wi-Fi blocks phones from reaching each other: turn on your hotspot and use that instead.",
+                )
                 Text(url!!, color = Bd.Muted, fontSize = 11.sp)
 
                 Slot(1, "You", "These touch controls", null)

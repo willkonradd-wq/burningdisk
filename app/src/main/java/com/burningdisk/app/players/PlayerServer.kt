@@ -11,6 +11,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /**
@@ -127,12 +128,17 @@ internal class PlayerServer(
     }
 }
 
-/** One connected controller page. Text frames only; that's all the page sends. */
+/**
+ * One connected controller page. Text frames only; that's all the page sends.
+ * Sending and closing happen on the connection's own thread, so they're safe to
+ * call from anywhere (Android forbids network traffic on the screen's thread).
+ */
 internal class WebSocketConn(private val socket: Socket, private val input: InputStream, private val out: OutputStream) {
     var onText: (String) -> Unit = {}
     var onClose: () -> Unit = {}
     @Volatile var open = true
         private set
+    private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "bd-player-send").apply { isDaemon = true } }
 
     fun readLoop() {
         try {
@@ -153,7 +159,7 @@ internal class WebSocketConn(private val socket: Socket, private val input: Inpu
                 when (opcode) {
                     0x1 -> onText(String(data, Charsets.UTF_8))
                     0x8 -> break
-                    0x9 -> frame(0xA, data)
+                    0x9 -> runCatching { writer.execute { frame(0xA, data) } }
                 }
             }
         } catch (e: SocketTimeoutException) {
@@ -173,7 +179,10 @@ internal class WebSocketConn(private val socket: Socket, private val input: Inpu
         }
     }
 
-    fun send(text: String) = frame(0x1, text.toByteArray(Charsets.UTF_8))
+    fun send(text: String) {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        runCatching { writer.execute { frame(0x1, bytes) } }
+    }
 
     @Synchronized
     private fun frame(opcode: Int, payload: ByteArray) {
@@ -188,14 +197,21 @@ internal class WebSocketConn(private val socket: Socket, private val input: Inpu
             out.write(payload)
             out.flush()
         } catch (e: IOException) {
-            close()
+            shutdown()
         }
     }
 
+    /** Closes after anything already queued (like a "you were removed" message) has gone out. */
     fun close() {
+        if (!open) return
+        runCatching { writer.execute { shutdown() } }.onFailure { shutdown() }
+    }
+
+    private fun shutdown() {
         if (!open) return
         open = false
         runCatching { socket.close() }
+        writer.shutdown()
         onClose()
     }
 }
