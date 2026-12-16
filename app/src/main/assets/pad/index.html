@@ -14,8 +14,9 @@
   :root {
     --flame: #ff5a1f; --ember: #ffb347; --red: #b3121b; --night: #120406;
     --btn: rgba(255,255,255,.10); --btn-on: rgba(255,90,31,.85); --line: rgba(255,255,255,.22);
-    --u: min(1vw, 1.9vh);  /* size unit: tuned for landscape phones */
+    --u: min(0.8vw, 1.35vh);  /* size unit: tuned for landscape phones */
   }
+  @supports (height: 1dvh) { :root { --u: min(0.8vw, 1.35dvh); } }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
     margin: 0; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 130%, #4a0a0e 0%, #1a0507 55%, #0a0203 100%);
@@ -51,7 +52,8 @@
   #center { left: 50%; bottom: 5vh; transform: translateX(-50%); display: flex; gap: calc(var(--u) * 3); }
   #lsh { left: max(3vw, env(safe-area-inset-left)); top: max(9px, env(safe-area-inset-top)); display: flex; gap: 8px; }
   #rsh { right: max(3vw, env(safe-area-inset-right)); top: max(9px, env(safe-area-inset-top)); display: flex; gap: 8px; flex-direction: row-reverse; }
-  #extra { right: max(4vw, env(safe-area-inset-right)); bottom: calc(9vh + var(--u) * 40); }
+  /* N64 C buttons: just left of A/B, a little higher. */
+  #extra { right: calc(max(4vw, env(safe-area-inset-right)) + var(--u) * 38); bottom: calc(9vh + var(--u) * 14); }
 
   .btn {
     position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 50%;
@@ -60,7 +62,7 @@
   }
   .btn.on { background: var(--btn-on); border-color: var(--ember); transform: scale(.94); }
   .face { width: calc(var(--u) * 15); height: calc(var(--u) * 15); font-size: calc(var(--u) * 5.2); }
-  .small { width: calc(var(--u) * 11); height: calc(var(--u) * 11); font-size: calc(var(--u) * 3.6); }
+  .small { width: calc(var(--u) * 10); height: calc(var(--u) * 10); font-size: calc(var(--u) * 3.4); }
   .pill { position: relative; border-radius: 999px; height: calc(var(--u) * 8); min-width: calc(var(--u) * 20); padding: 0 14px; font-size: calc(var(--u) * 3); letter-spacing: .5px; }
   .shoulder { position: relative; border-radius: 14px; height: calc(var(--u) * 10); min-width: calc(var(--u) * 21); font-size: calc(var(--u) * 4); }
 
@@ -209,12 +211,12 @@ function build(style) {
     button('btn face', lft, right, { left: '0', top: u(15.5) });
   }
   if (L.cbuttons) {
-    const c = $('extra'); c.style.width = u(34); c.style.height = u(34);
+    const c = $('extra'); c.style.width = u(30); c.style.height = u(30);
     const cb = (label, dx, dy, pos) => { const b = el('btn small', label, c); Object.assign(b.style, pos); b.dataset.c = `${dx},${dy}`; };
-    cb('C▲', 0, -1, { left: u(11.5), top: '0' });
-    cb('C▼', 0, 1, { left: u(11.5), bottom: '0' });
-    cb('C◀', -1, 0, { left: '0', top: u(11.5) });
-    cb('C▶', 1, 0, { right: '0', top: u(11.5) });
+    cb('C▲', 0, -1, { left: u(10), top: '0' });
+    cb('C▼', 0, 1, { left: u(10), bottom: '0' });
+    cb('C◀', -1, 0, { left: '0', top: u(10) });
+    cb('C▶', 1, 0, { right: '0', top: u(10) });
   }
   for (const b of L.center) button('btn pill', b, $('center'));
   for (const b of (L.lsh || [])) button('btn shoulder', b, $('lsh'));
