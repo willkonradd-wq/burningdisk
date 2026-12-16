@@ -373,7 +373,7 @@ class GameActivity : ComponentActivity() {
                 val density = LocalDensity.current
                 val maxPxW = castQuality.maxWidth.toFloat()
                 val maxPxH = castQuality.maxHeight.toFloat()
-                val pxW = min(maxPxW, maxPxH * aspect)
+                val pxW = kotlin.math.min(maxPxW, maxPxH * aspect)
                 with(density) { Modifier.align(Alignment.Center).size(pxW.toDp(), (pxW / aspect).toDp()) }
             } else {
                 Modifier
