@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import com.burningdisk.app.cast.CastPhase
 import com.burningdisk.app.cast.CastStatus
 import com.burningdisk.app.cast.TvCaster
+import com.burningdisk.app.data.CastCodec
+import com.burningdisk.app.data.CastQuality
 import com.burningdisk.app.ui.theme.Bd
 
 /** Small pill in the corner while a TV is connected. */
@@ -66,7 +68,14 @@ fun CastBadge(caster: TvCaster, modifier: Modifier = Modifier) {
 
 /** Pick a TV, see how the stream is doing, or stop casting. */
 @Composable
-fun CastPickerDialog(caster: TvCaster?, onClose: () -> Unit) {
+fun CastPickerDialog(
+    caster: TvCaster?,
+    quality: CastQuality,
+    codec: CastCodec,
+    onQuality: (CastQuality) -> Unit,
+    onCodec: (CastCodec) -> Unit,
+    onClose: () -> Unit,
+) {
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable(onClick = onClose),
         contentAlignment = Alignment.Center,
@@ -90,6 +99,11 @@ fun CastPickerDialog(caster: TvCaster?, onClose: () -> Unit) {
                 Muted("Add your Cast receiver ID first: Settings → TV casting. Then reopen this game.")
             } else {
                 CasterBody(caster)
+                Muted("Picture")
+                Chips(CastQuality.entries, quality, { it.label }, onQuality)
+                Muted("Video format")
+                Chips(CastCodec.entries, codec, { it.label }, onCodec)
+                Muted("Changes apply right away. Watch the delay number to see which is quickest on this TV.")
             }
             Spacer(Modifier.height(4.dp))
             Button("Done", onClose)
@@ -169,6 +183,26 @@ private fun Stat(label: String, value: String) {
     ) {
         Text(value, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Text(label, color = Bd.Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { o ->
+            val on = o == selected
+            Text(
+                label(o),
+                color = if (on) Color.White else Bd.Muted,
+                fontSize = 13.sp,
+                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (on) Bd.Flame.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.06f))
+                    .clickable { onSelect(o) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+        }
     }
 }
 

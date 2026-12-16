@@ -61,10 +61,6 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     private companion object {
         const val TAG = "TvCast"
         const val NAMESPACE = "urn:x-cast:com.burningdisk.screen"
-        // Retro games are tiny; this keeps encoding fast while staying sharp on a TV.
-        const val MAX_W = 960
-        const val MAX_H = 640
-        const val MAX_BITRATE = 8_000_000
 
         var webrtcReady = false
     }
@@ -94,6 +90,11 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     /** Numbers each video setup, so late replies to an old one are ignored. */
     private var offerId = 0
     private var showTvStats = true
+    // Retro games are tiny; a small picture encodes and decodes fastest.
+    @Volatile private var maxW = 640
+    @Volatile private var maxH = 480
+    private var maxBitrate = 4_000_000
+    private var codec = "H264"
 
     // WebRTC
     private var egl: EglBase? = null
@@ -283,16 +284,16 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
             t,
             RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY, listOf("game")),
         )
-        // H.264 first: every Cast TV decodes it in hardware.
+        // Put the chosen codec first; the TV picks the first one it supports.
         runCatching {
             val codecs = factory.getRtpSenderCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs
-            transceiver.setCodecPreferences(codecs.sortedBy { if (it.name.equals("H264", true)) 0 else 1 })
+            transceiver.setCodecPreferences(codecs.sortedBy { if (it.name.equals(codec, true)) 0 else 1 })
         }.onFailure { Log.w(TAG, "codec preference", it) }
         sender = transceiver.sender
         runCatching {
             val params = transceiver.sender.parameters
             params.encodings.forEach {
-                it.maxBitrateBps = MAX_BITRATE
+                it.maxBitrateBps = maxBitrate
                 it.maxFramerate = 60
             }
             transceiver.sender.setParameters(params)
@@ -422,7 +423,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
         val src = source ?: return
         if (!streaming || v.width < 2 || v.height < 2 || !v.holder.surface.isValid) return
         if (!copying.compareAndSet(false, true)) return  // previous frame still on its way: skip this one
-        val scale = min(1f, min(MAX_W.toFloat() / v.width, MAX_H.toFloat() / v.height))
+        val scale = min(1f, min(maxW.toFloat() / v.width, maxH.toFloat() / v.height))
         val w = max(2, (v.width * scale).toInt() and 1.inv())
         val h = max(2, (v.height * scale).toInt() and 1.inv())
         val bmp = bitmap?.takeIf { it.width == w && it.height == h }
@@ -462,6 +463,17 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     }
 
     // ------------------------------------------------------------ misc
+
+    override fun configure(maxWidth: Int, maxHeight: Int, bitrate: Int, codec: String) {
+        maxW = maxWidth
+        maxH = maxHeight
+        maxBitrate = bitrate
+        this.codec = codec
+    }
+
+    override fun restartVideo() {
+        main.post { if (session != null) startPeer() }
+    }
 
     override fun setTvStats(show: Boolean) {
         showTvStats = show

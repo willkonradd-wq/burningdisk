@@ -171,6 +171,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                             else -> "Ready. If casting was already used since the app opened, close and reopen BurningDisk once."
                         },
                     )
+                    Choice("TV picture", com.burningdisk.app.data.CastQuality.entries, s.castQuality, { it.label }) { v -> set { it.copy(castQuality = v) } }
+                    Hint("Fastest sends a smaller picture that the TV decodes sooner, for the quickest controls. Sharpest looks best on big TVs.")
+                    Choice("Video format", com.burningdisk.app.data.CastCodec.entries, s.castCodec, { it.label }) { v -> set { it.copy(castCodec = v) } }
+                    Hint("Some TVs decode one faster than the other. Compare the delay readout on your TV. You can also switch both from the Cast to TV panel while playing.")
                     Toggle("Show speed readout on the TV", "Frame rate and delay in the corner of the TV, for testing.", s.castShowStats) { v ->
                         set { it.copy(castShowStats = v) }
                     }

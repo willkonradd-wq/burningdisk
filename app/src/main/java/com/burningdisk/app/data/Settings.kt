@@ -34,6 +34,19 @@ enum class ScreenFilter(val label: String) {
     AUTO("Auto"), SHARP("Sharp pixels"), SMOOTH("Smooth"), LCD("LCD grid"), CRT("CRT scanlines")
 }
 
+/** Size of the picture sent to a TV. Smaller pictures reach the screen sooner. */
+enum class CastQuality(val label: String, val maxWidth: Int, val maxHeight: Int, val bitrate: Int) {
+    FAST("Fastest", 640, 480, 4_000_000),
+    BALANCED("Balanced", 960, 640, 6_000_000),
+    SHARP("Sharpest", 1280, 960, 10_000_000),
+}
+
+/** Video format for casting; which one a TV decodes faster varies, so it's a choice. */
+enum class CastCodec(val label: String, val sdpName: String) {
+    H264("H.264", "H264"),
+    VP8("VP8", "VP8"),
+}
+
 enum class BackgroundStyle(val label: String) {
     WAVES("Waves"), EMBERS("Embers"), GRADIENT("Gradient"), IMAGE("My image")
 }
@@ -82,6 +95,8 @@ data class AppSettings(
     // TV casting (friends edition): the Cast receiver ID from cast.google.com/publish
     val castAppId: String = "",
     val castShowStats: Boolean = true,
+    val castQuality: CastQuality = CastQuality.FAST,
+    val castCodec: CastCodec = CastCodec.H264,
 )
 
 /** Persists [AppSettings] as JSON in SharedPreferences and exposes it as a flow. */

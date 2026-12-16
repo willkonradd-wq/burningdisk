@@ -129,6 +129,8 @@ class GameActivity : ComponentActivity() {
     // TV casting (friends edition): null until the receiver ID is set in Settings.
     private var caster: TvCaster? = null
     private var castPicker by mutableStateOf(false)
+    private var castQuality by mutableStateOf(com.burningdisk.app.data.CastQuality.FAST)
+    private var castCodec by mutableStateOf(com.burningdisk.app.data.CastCodec.H264)
 
     // Touch-control layout: the one in use, and a working copy while editing.
     private lateinit var layouts: ControlLayouts
@@ -254,6 +256,9 @@ class GameActivity : ComponentActivity() {
             caster = createTvCaster(this, settings.castAppId)?.also {
                 it.attach(retroView)
                 it.setTvStats(settings.castShowStats)
+                castQuality = settings.castQuality
+                castCodec = settings.castCodec
+                applyCastVideo(restart = false)
             }
         }
         // Added after the view, so on pause this runs first, while the emulator
@@ -521,7 +526,28 @@ class GameActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun CastPicker() = CastPickerDialog(caster) { castPicker = false }
+    private fun CastPicker() = CastPickerDialog(
+        caster,
+        castQuality,
+        castCodec,
+        onQuality = { q ->
+            castQuality = q
+            SettingsStore.get(this).update { it.copy(castQuality = q) }
+            applyCastVideo(restart = true)
+        },
+        onCodec = { c ->
+            castCodec = c
+            SettingsStore.get(this).update { it.copy(castCodec = c) }
+            applyCastVideo(restart = true)
+        },
+        onClose = { castPicker = false },
+    )
+
+    private fun applyCastVideo(restart: Boolean) {
+        val c = caster ?: return
+        c.configure(castQuality.maxWidth, castQuality.maxHeight, castQuality.bitrate, castCodec.sdpName)
+        if (restart) c.restartVideo()
+    }
 
     /** Toolbar shown while moving controls around. */
     @OptIn(ExperimentalLayoutApi::class)

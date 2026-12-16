@@ -44,6 +44,12 @@ interface TvCaster {
     /** Called after every emulator frame; grabs it if a TV is watching. */
     fun onFrame()
 
+    /** Picture size limit, bitrate and preferred codec ("H264" or "VP8"); used from the next connection. */
+    fun configure(maxWidth: Int, maxHeight: Int, bitrate: Int, codec: String)
+
+    /** Rebuild the video link with the current [configure] settings, keeping the TV connected. */
+    fun restartVideo()
+
     /** Show the speed readout on the TV too. */
     fun setTvStats(show: Boolean)
 
