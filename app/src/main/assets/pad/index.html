@@ -147,7 +147,15 @@ function connect() {
   clearTimeout(retry);
   try { ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(KEY)}`); } catch (e) { return scheduleRetry(); }
   ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', id: ID, name: localStorage.bdName || 'Player' })); lastSent = ''; };
-  ws.onmessage = (e) => onMessage(JSON.parse(e.data));
+  ws.onmessage = (e) => {
+    if (typeof e.data === 'string' && e.data.startsWith('Q,')) {
+      // Our ping came back: report the round trip so the host can show this phone's delay.
+      const rtt = performance.now() - Number(e.data.slice(2));
+      if (rtt >= 0 && rtt < 5000) ws.send('r,' + Math.round(rtt));
+      return;
+    }
+    onMessage(JSON.parse(e.data));
+  };
   ws.onclose = () => {
     if (joined) { $('badge').classList.add('lost'); $('who').textContent = 'Reconnecting…'; }
     scheduleRetry();
@@ -295,13 +303,14 @@ function update() {
       lit.add(f.el);
     }
   }
+  // Send first, draw second: the host hears about the press before we spend time on visuals.
+  send(`i,${mask},${lx},${ly},${rx},${ry}`);
   // Light up what's held.
   document.querySelectorAll('.btn, .stick').forEach((b) => b.classList.toggle('on', lit.has(b)));
   document.querySelectorAll('.dpad .lit').forEach((l) => l.classList.toggle('on', (mask & (1 << B[l.dataset.dir])) !== 0));
   const knob = document.querySelector('.stick .knob');
   // The knob can travel to the rim: 29% of the stick = 69% of the knob's own size.
   if (knob) knob.style.transform = `translate(${lx * 0.69}%, ${ly * 0.69}%)`;
-  send(`i,${mask},${lx},${ly},${rx},${ry}`);
 }
 
 function send(msg) {
@@ -328,7 +337,12 @@ $('fs').onclick = async () => {
 };
 if (!document.documentElement.requestFullscreen) $('fs').textContent = 'Full screen tip';
 
-heartbeat = setInterval(() => { if (ws && ws.readyState === 1) ws.send('p'); }, 1000);
+// Small, frequent keep-alives stop the phone's Wi-Fi from dozing between presses
+// (a dozing radio adds random delay to the next one), and they're how the host
+// notices a phone that vanished.
+heartbeat = setInterval(() => { if (ws && ws.readyState === 1 && joined) ws.send('p'); }, 100);
+setInterval(() => { if (ws && ws.readyState === 1 && joined) ws.send('q,' + performance.now().toFixed(1)); }, 3000);
+setInterval(() => { if (ws && ws.readyState === 1 && !joined) ws.send('p'); }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && joined) { lastSent = ''; update(); } });
 
 // ------------------------------------------------------------ start

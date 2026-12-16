@@ -107,7 +107,8 @@ fun PlayersPanel(hub: PlayerHub, onClose: () -> Unit) {
                     if (p == null) {
                         Slot(slot, "Open", "Waiting for someone to join", null)
                     } else {
-                        Slot(slot, p.name, if (p.connected) "Connected" else "Reconnecting… (spot kept)", p) {
+                        val status = if (!p.connected) "Reconnecting… (spot kept)" else p.lagMs?.let { "Connected · ~$it ms delay" } ?: "Connected"
+                        Slot(slot, p.name, status, p) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (hub.maxPlayers > 2) {
                                     Small("Move") { hub.moveTo(p.id, if (p.slot >= hub.maxPlayers) 2 else p.slot + 1) }

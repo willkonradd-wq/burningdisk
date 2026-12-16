@@ -172,6 +172,29 @@ private fun Streaming(status: CastStatus, caster: TvCaster) {
     }
     status.detail?.let { Muted(it) }
     status.resolution?.let { Muted("Picture sent at $it") }
+
+    // Lag meter: real measurement of phone → TV, not an estimate.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            when {
+                status.measuring -> "Measuring…"
+                status.measuredLagMs != null -> "Measured: ${status.measuredLagMs} ms phone → TV"
+                status.lagSamples == 0 && status.measuredLagMs == null -> "Lag meter"
+                else -> "Couldn't measure: the TV didn't report back"
+            },
+            color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f),
+        )
+        if (!status.measuring) {
+            Text(
+                "Measure",
+                color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Bd.Flame.copy(alpha = 0.85f))
+                    .clickable { caster.measureLag() }.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+    }
+    Muted("Times marked frames from the emulator to the TV's screen. It can't see the TV's own picture processing, so turn on the TV's Game mode if its menu allows. Friends' controller delay shows in the Players panel.")
+    Muted("Tip: if friends use your hotspot, turn off \"Extend compatibility\" in your hotspot settings so it runs on faster 5 GHz Wi-Fi.")
     Muted("Controls stay on your phone. Sound plays from the phone for now.")
     Button("Stop casting") { caster.disconnect() }
 }

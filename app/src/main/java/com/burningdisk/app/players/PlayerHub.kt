@@ -21,7 +21,14 @@ interface PlayerInput {
     fun motion(port: Int, source: Int, x: Float, y: Float)
 }
 
-data class RemotePlayer(val id: String, val name: String, val slot: Int, val connected: Boolean)
+data class RemotePlayer(
+    val id: String,
+    val name: String,
+    val slot: Int,
+    val connected: Boolean,
+    /** One-way delay from their phone to this one, measured every few seconds. */
+    val lagMs: Int? = null,
+)
 
 /** A network friends can join to reach this phone: its Wi-Fi or its own hotspot. */
 data class JoinNetwork(val label: String, val address: String)
@@ -130,6 +137,11 @@ class PlayerHub(
         conn.onText = { text ->
             if (text.startsWith("i,")) {
                 playerId?.let { applyInput(it, text) }
+            } else if (text.startsWith("q,")) {
+                conn.send("Q," + text.substring(2))  // echo at once: the page times the round trip
+            } else if (text.startsWith("r,")) {
+                val rtt = text.substring(2).toIntOrNull()
+                playerId?.let { id -> if (rtt != null) synchronized(lock) { _players.value.firstOrNull { it.id == id }?.let { setPlayer(it.copy(lagMs = rtt / 2)) } } }
             } else if (text != "p") {
                 val msg = runCatching { JSONObject(text) }.getOrNull()
                 if (msg?.optString("t") == "hello") {

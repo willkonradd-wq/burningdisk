@@ -43,8 +43,8 @@ enum class CastQuality(val label: String, val maxWidth: Int, val maxHeight: Int,
 
 /** Video format for casting; which one a TV decodes faster varies, so it's a choice. */
 enum class CastCodec(val label: String, val sdpName: String) {
-    H264("H.264", "H264"),
-    VP8("VP8", "VP8"),
+    H264("H.264 (hardware)", "H264"),
+    VP8("VP8 (low delay)", "VP8"),
 }
 
 enum class BackgroundStyle(val label: String) {

@@ -20,6 +20,10 @@ data class CastStatus(
     /** How the estimate breaks down, for the test readout. */
     val detail: String? = null,
     val resolution: String? = null,
+    /** Lag meter: measured time from a frame leaving the emulator to it showing on the TV. */
+    val measuring: Boolean = false,
+    val measuredLagMs: Int? = null,
+    val lagSamples: Int = 0,
 )
 
 /**
@@ -49,6 +53,9 @@ interface TvCaster {
 
     /** Rebuild the video link with the current [configure] settings, keeping the TV connected. */
     fun restartVideo()
+
+    /** Time a few marked frames from the phone to the TV's screen (see [CastStatus.measuredLagMs]). */
+    fun measureLag()
 
     /** Show the speed readout on the TV too. */
     fun setTvStats(show: Boolean)

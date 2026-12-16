@@ -7,6 +7,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.SurfaceView
 import androidx.mediarouter.media.MediaRouteSelector
@@ -36,6 +37,7 @@ import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
+import org.webrtc.SoftwareVideoEncoderFactory
 import org.webrtc.VideoFrame
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
@@ -95,6 +97,13 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     @Volatile private var maxH = 480
     private var maxBitrate = 4_000_000
     private var codec = "H264"
+    private var factoryCodec: String? = null
+
+    // Lag meter: paint a marker into one frame, time until the TV reports seeing it.
+    private var lagChannel: DataChannel? = null
+    private val markerWanted = AtomicBoolean(false)
+    @Volatile private var markerSentNs = 0L
+    private val lagSamples = mutableListOf<Double>()
 
     // WebRTC
     private var egl: EglBase? = null
@@ -258,11 +267,19 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
             webrtcReady = true
         }
         val eglBase = this.egl ?: EglBase.create().also { this.egl = it }
+        if (factoryCodec != codec) {
+            runCatching { this.factory?.dispose() }
+            this.factory = null
+        }
+        // VP8 uses the software encoder on purpose: it hands each frame over as
+        // soon as it's done, where phone hardware encoders hold a frame or two.
+        val encoders = if (codec == "VP8") SoftwareVideoEncoderFactory()
+        else DefaultVideoEncoderFactory(eglBase.eglBaseContext, true, true)
         val factory = this.factory ?: PeerConnectionFactory.builder()
-            .setVideoEncoderFactory(DefaultVideoEncoderFactory(eglBase.eglBaseContext, true, true))
+            .setVideoEncoderFactory(encoders)
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglBase.eglBaseContext))
             .createPeerConnectionFactory()
-            .also { this.factory = it }
+            .also { this.factory = it; factoryCodec = codec }
 
         val config = PeerConnection.RTCConfiguration(
             listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()),
@@ -299,6 +316,17 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
             transceiver.sender.setParameters(params)
         }
 
+        lagChannel = pc.createDataChannel("lag", DataChannel.Init().apply { ordered = false; maxRetransmits = 0 })?.also { dc ->
+            dc.registerObserver(object : DataChannel.Observer {
+                override fun onBufferedAmountChange(previous: Long) {}
+                override fun onStateChange() {}
+                override fun onMessage(buffer: DataChannel.Buffer) {
+                    val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
+                    onLagMessage(String(bytes, Charsets.UTF_8))
+                }
+            })
+        }
+
         pc.createOffer(
             sdpObserver("offer") { offer ->
                 offer ?: return@sdpObserver
@@ -322,6 +350,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
                 PeerConnection.PeerConnectionState.CONNECTED -> {
                     streaming = true
                     setPhase(CastPhase.STREAMING, null)
+                    startPacedCapture()
                 }
                 PeerConnection.PeerConnectionState.FAILED -> fail(
                     "The phone can't reach the TV directly. Both must be on the same Wi-Fi, " +
@@ -393,6 +422,10 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     private fun closePeer() {
         streaming = false
         main.removeCallbacks(statsTick)
+        runCatching { lagChannel?.close(); lagChannel?.dispose() }
+        lagChannel = null
+        markerWanted.set(false)
+        markerSentNs = 0
         runCatching { peer?.close() }
         runCatching { peer?.dispose() }
         peer = null
@@ -418,7 +451,35 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
         this.view = view
     }
 
-    override fun onFrame() {
+    // Frames are grabbed on our own thread, in step with the display, rather than
+    // after a hop through the app's busy screen thread: less delay and an even
+    // rhythm, which lets the TV keep a smaller buffer.
+    private var choreographer: Choreographer? = null
+    private var lastCaptureNs = 0L
+    private val vsync = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!streaming) return
+            // At 90/120 Hz screens, still send at most ~60 frames a second.
+            if (frameTimeNanos - lastCaptureNs >= 15_500_000L) {
+                lastCaptureNs = frameTimeNanos
+                capture()
+            }
+            choreographer?.postFrameCallback(this)
+        }
+    }
+
+    private fun startPacedCapture() {
+        captureHandler.post {
+            val c = choreographer ?: Choreographer.getInstance().also { choreographer = it }
+            c.removeFrameCallback(vsync)
+            c.postFrameCallback(vsync)
+        }
+    }
+
+    /** Frames now come from [startPacedCapture]; this stays for the interface. */
+    override fun onFrame() {}
+
+    private fun capture() {
         val v = view ?: return
         val src = source ?: return
         if (!streaming || v.width < 2 || v.height < 2 || !v.holder.surface.isValid) return
@@ -452,6 +513,10 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
             ?: ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder()).also { rgba = it }
         buf.rewind()
         bmp.copyPixelsToBuffer(buf)
+        if (markerWanted.compareAndSet(true, false)) {
+            paintMarker(buf, w, h)
+            markerSentNs = startedNs
+        }
         buf.rewind()
         val i420 = JavaI420Buffer.allocate(w, h)
         YuvHelper.ABGRToI420(buf, w * 4, i420.dataY, i420.strideY, i420.dataU, i420.strideU, i420.dataV, i420.strideV, w, h)
@@ -460,6 +525,48 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
         frame.release()
         val ms = (SystemClock.elapsedRealtimeNanos() - startedNs) / 1e6
         captureMsAvg = if (captureMsAvg == 0.0) ms else captureMsAvg * 0.95 + ms * 0.05
+    }
+
+    // ------------------------------------------------------------ lag meter
+
+    /** A magenta square in the top-left corner: the TV page watches for it. */
+    private fun paintMarker(buf: ByteBuffer, w: Int, h: Int) {
+        for (y in 0 until min(32, h)) for (x in 0 until min(32, w)) {
+            val i = (y * w + x) * 4
+            buf.put(i, 0xFF.toByte()); buf.put(i + 1, 0.toByte()); buf.put(i + 2, 0xFF.toByte()); buf.put(i + 3, 0xFF.toByte())
+        }
+    }
+
+    override fun measureLag() {
+        val dc = lagChannel ?: return
+        if (!streaming || _status.value.measuring) return
+        lagSamples.clear()
+        _status.update { it.copy(measuring = true, measuredLagMs = null) }
+        sendLag(dc, "lag,on")
+        // Six markers, half a second apart, then report the middle value.
+        for (i in 1..6) main.postDelayed({ markerWanted.set(true) }, 600L * i)
+        main.postDelayed({
+            lagChannel?.let { sendLag(it, "lag,off") }
+            val sorted = lagSamples.sorted()
+            val median = sorted.getOrNull(sorted.size / 2)?.roundToInt()
+            _status.update { it.copy(measuring = false, measuredLagMs = median, lagSamples = sorted.size) }
+        }, 600L * 7 + 800)
+    }
+
+    private fun sendLag(dc: DataChannel, text: String) {
+        runCatching { dc.send(DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray()), false)) }
+    }
+
+    /** "seen,<ms until on screen>": the TV spotted the marker. */
+    private fun onLagMessage(text: String) {
+        if (!text.startsWith("seen")) return
+        val sent = markerSentNs
+        if (sent == 0L) return
+        markerSentNs = 0
+        val untilShown = text.substringAfter(',', "0").toDoubleOrNull() ?: 0.0
+        // Time to the TV's reply, minus the reply's own trip back, plus the wait until it's on screen.
+        val ms = (SystemClock.elapsedRealtimeNanos() - sent) / 1e6 - (rttMs ?: 0.0) / 2 + untilShown
+        main.post { lagSamples += ms }
     }
 
     // ------------------------------------------------------------ misc
@@ -491,6 +598,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
 
     override fun release() {
         stopDiscovery()
+        captureHandler.post { choreographer?.removeFrameCallback(vsync) }
         castContext?.sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
         disconnect()
         runCatching { factory?.dispose() }

@@ -92,6 +92,7 @@ async function onOffer(msg, senderId) {
       send({ type: 'candidate', id: offerId, candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex });
     }
   };
+  pc.ondatachannel = (e) => { if (e.channel.label === 'lag') setupLag(e.channel); };
   pc.ontrack = (e) => {
     lowLatency(e.receiver);
     video.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
@@ -118,6 +119,52 @@ async function onOffer(msg, senderId) {
   await pc.setLocalDescription(answer);
   send({ type: 'answer', id: offerId, sdp: pc.localDescription.sdp });
   statsTimer = setInterval(reportStats, 1000);
+}
+
+// ------------------------------------------------------------ lag meter
+// While the phone measures, watch each frame's top-left corner for the magenta
+// marker it paints, and say when it's about to be shown.
+let lagOn = false, inMarker = false, lagDc = null;
+const probe = document.createElement('canvas');
+probe.width = probe.height = 4;
+const probeCtx = probe.getContext('2d', { willReadFrequently: true });
+
+function setupLag(dc) {
+  lagDc = dc;
+  dc.onmessage = (e) => {
+    if (e.data === 'lag,on') { lagOn = true; inMarker = false; watchFrames(); }
+    if (e.data === 'lag,off') lagOn = false;
+  };
+}
+
+function isMarker() {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w || !h) return false;
+  probeCtx.drawImage(video, 4, 4, 20, 20, 0, 0, 4, 4);
+  const d = probeCtx.getImageData(0, 0, 4, 4).data;
+  let r = 0, g = 0, b = 0;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+  const n = d.length / 4;
+  return r / n > 170 && g / n < 100 && b / n > 170;
+}
+
+function checkFrame(now, meta) {
+  if (!lagOn) return;
+  try {
+    const hit = isMarker();
+    if (hit && !inMarker && lagDc && lagDc.readyState === 'open') {
+      const untilShown = meta && meta.expectedDisplayTime ? Math.max(0, meta.expectedDisplayTime - performance.now()) : 0;
+      lagDc.send('seen,' + untilShown.toFixed(1));
+    }
+    inMarker = hit;
+  } catch (e) { console.warn('lag probe', e); }
+  watchFrames();
+}
+
+function watchFrames() {
+  if (!lagOn) return;
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(checkFrame);
+  else requestAnimationFrame((t) => checkFrame(t, null));
 }
 
 async function onCandidate(msg) {

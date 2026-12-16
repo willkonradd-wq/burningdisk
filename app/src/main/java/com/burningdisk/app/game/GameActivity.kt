@@ -367,10 +367,14 @@ class GameActivity : ComponentActivity() {
             val fitW = if (boxW / boxH > aspect) boxH * aspect else boxW
             val fitH = if (boxW / boxH > aspect) boxH else boxW / aspect
             val screenModifier = if (casting) {
-                // As big as fits, whatever the one-hand layout says, so the TV
-                // gets a sharp picture. It's drawn under the controller backdrop.
-                val fullW = min(maxWidth, maxHeight * aspect)
-                Modifier.align(Alignment.Center).size(fullW, fullW / aspect)
+                // Exactly the size sent to the TV, whatever the one-hand layout
+                // says: the phone draws and copies no extra pixels. It's hidden
+                // under the controller backdrop.
+                val density = LocalDensity.current
+                val maxPxW = castQuality.maxWidth.toFloat()
+                val maxPxH = castQuality.maxHeight.toFloat()
+                val pxW = min(maxPxW, maxPxH * aspect)
+                with(density) { Modifier.align(Alignment.Center).size(pxW.toDp(), (pxW / aspect).toDp()) }
             } else {
                 Modifier
                     .align(BiasAlignment(screen.x * 2 - 1, screen.y * 2 - 1))
