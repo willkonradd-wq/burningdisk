@@ -129,6 +129,8 @@ class GameActivity : ComponentActivity() {
     // TV casting (friends edition): null until the receiver ID is set in Settings.
     private var caster: TvCaster? = null
     private var castPicker by mutableStateOf(false)
+    /** True while the TV controller layouts are in use. */
+    private var castLayout by mutableStateOf(false)
     private var castQuality by mutableStateOf(com.burningdisk.app.data.CastQuality.FAST)
     private var castCodec by mutableStateOf(com.burningdisk.app.data.CastCodec.H264)
 
@@ -329,10 +331,11 @@ class GameActivity : ComponentActivity() {
         val castPhase = caster?.status?.collectAsState()?.value?.phase
         val casting = castPhase == CastPhase.STREAMING || castPhase == CastPhase.CONNECTING
         LaunchedEffect(casting) {
-            if (casting) {
-                requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            } else {
-                settings.gameOrientation.apply(this@GameActivity)
+            val orientation = if (casting) SettingsStore.get(this@GameActivity).state.value.castOrientation else settings.gameOrientation
+            orientation.apply(this@GameActivity)
+            if (castLayout != casting) {
+                castLayout = casting
+                reloadLayout(isPortrait())
             }
         }
 
@@ -347,9 +350,10 @@ class GameActivity : ComponentActivity() {
             val fitW = if (boxW / boxH > aspect) boxH * aspect else boxW
             val fitH = if (boxW / boxH > aspect) boxH else boxW / aspect
             val screenModifier = if (casting) {
-                // Full width, whatever the one-hand layout says, so the TV gets
-                // a sharp picture. It's drawn under the controller backdrop.
-                Modifier.align(Alignment.TopCenter).size(maxWidth, maxWidth / game.system.aspect(true))
+                // As big as fits, whatever the one-hand layout says, so the TV
+                // gets a sharp picture. It's drawn under the controller backdrop.
+                val fullW = min(maxWidth, maxHeight * aspect)
+                Modifier.align(Alignment.Center).size(fullW, fullW / aspect)
             } else {
                 Modifier
                     .align(BiasAlignment(screen.x * 2 - 1, screen.y * 2 - 1))
@@ -464,12 +468,16 @@ class GameActivity : ComponentActivity() {
     private fun onOrientationChanged(portrait: Boolean) {
         if (!::retroView.isInitialized || lastPortrait == portrait) return
         lastPortrait = portrait
-        padLayout = layouts.resolve(game, portrait)
-        if (editing) draft = padLayout
+        reloadLayout(portrait)
         retroView.viewportAlignment = if (portrait) ViewportAlignment.TOP else ViewportAlignment.CENTER
         if (game.system == GameSystem.NDS) {
             retroView.updateVariables(*game.system.coreOptions(settings.snesCore, portrait).map { Variable(it.key, it.value) }.toTypedArray())
         }
+    }
+
+    private fun reloadLayout(portrait: Boolean) {
+        padLayout = layouts.resolve(game, portrait, castLayout)
+        if (editing) draft = padLayout
     }
 
     private fun shaderFor(f: ScreenFilter): ShaderConfig = when (f) {
@@ -566,11 +574,15 @@ class GameActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                "Editing ${if (portrait) "portrait" else "landscape"} layout",
+                "Editing ${if (castLayout) "TV controller" else ""} ${if (portrait) "portrait" else "landscape"} layout".replace("  ", " "),
                 color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             )
             if (id == null || current == null) {
-                Text("Drag the game screen or any control to move it. Tap one to resize it.", color = Bd.Muted, fontSize = 12.sp)
+                Text(
+                    if (castLayout) "The TV shows the game, so this layout is just controls. Drag any control to move it; tap one to resize it."
+                    else "Drag the game screen or any control to move it. Tap one to resize it.",
+                    color = Bd.Muted, fontSize = 12.sp,
+                )
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (isScreen) "Game screen" else controlInfo[id]?.label ?: id, color = Bd.Flame, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -590,13 +602,13 @@ class GameActivity : ComponentActivity() {
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 EditorChip("Save for this game", primary = true) {
-                    layouts.saveForGame(game, portrait, draft)
+                    layouts.saveForGame(game, portrait, draft, castLayout)
                     padLayout = draft
                     editing = false
                     toast("Layout saved for ${game.title}")
                 }
                 EditorChip("Save for all ${game.system.shortName} games") {
-                    layouts.saveForSystem(game, portrait, draft)
+                    layouts.saveForSystem(game, portrait, draft, castLayout)
                     padLayout = draft
                     editing = false
                     toast("Layout saved for every ${game.system.shortName} game")

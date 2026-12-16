@@ -97,6 +97,8 @@ data class AppSettings(
     val castShowStats: Boolean = true,
     val castQuality: CastQuality = CastQuality.FAST,
     val castCodec: CastCodec = CastCodec.H264,
+    /** How the phone is held while it's only a controller for the TV. */
+    val castOrientation: OrientationMode = OrientationMode.LANDSCAPE,
 )
 
 /** Persists [AppSettings] as JSON in SharedPreferences and exposes it as a flow. */

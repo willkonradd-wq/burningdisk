@@ -171,6 +171,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                             else -> "Ready. If casting was already used since the app opened, close and reopen BurningDisk once."
                         },
                     )
+                    Choice("Controller orientation", OrientationMode.entries, s.castOrientation, { it.label }) { v -> set { it.copy(castOrientation = v) } }
+                    Hint("While casting, the phone shows only the controls, with their own layout. Change it from the pause menu → Edit control layout while connected.")
                     Choice("TV picture", com.burningdisk.app.data.CastQuality.entries, s.castQuality, { it.label }) { v -> set { it.copy(castQuality = v) } }
                     Hint("Fastest sends a smaller picture that the TV decodes sooner, for the quickest controls. Sharpest looks best on big TVs.")
                     Choice("Video format", com.burningdisk.app.data.CastCodec.entries, s.castCodec, { it.label }) { v -> set { it.copy(castCodec = v) } }
