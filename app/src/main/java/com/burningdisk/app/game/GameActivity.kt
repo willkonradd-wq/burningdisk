@@ -76,6 +76,10 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.burningdisk.app.cast.CastPhase
+import com.burningdisk.app.players.JoinRequests
+import com.burningdisk.app.players.PlayerHub
+import com.burningdisk.app.players.PlayerInput
+import com.burningdisk.app.players.PlayersPanel
 import com.burningdisk.app.cast.TvCaster
 import com.burningdisk.app.cast.createTvCaster
 import com.burningdisk.app.data.AppSettings
@@ -129,6 +133,19 @@ class GameActivity : ComponentActivity() {
     // TV casting (friends edition): null until the receiver ID is set in Settings.
     private var caster: TvCaster? = null
     private var castPicker by mutableStateOf(false)
+
+    // Friends' phones as controllers (friends edition for now). Created on first use.
+    private var hub by mutableStateOf<PlayerHub?>(null)
+    private var playersOpen by mutableStateOf(false)
+    private val remoteInput = object : PlayerInput {
+        override fun key(port: Int, keyCode: Int, pressed: Boolean) {
+            if (::retroView.isInitialized) retroView.sendKeyEvent(if (pressed) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, keyCode, port)
+        }
+
+        override fun motion(port: Int, source: Int, x: Float, y: Float) {
+            if (::retroView.isInitialized) retroView.sendMotionEvent(source, x, y, port)
+        }
+    }
     /** True while the TV controller layouts are in use. */
     private var castLayout by mutableStateOf(false)
     private var castQuality by mutableStateOf(com.burningdisk.app.data.CastQuality.FAST)
@@ -461,6 +478,8 @@ class GameActivity : ComponentActivity() {
                 caster?.let { CastBadge(it, Modifier.align(Alignment.TopStart).padding(10.dp)) }
                 if (menuOpen) PauseMenu()
                 if (castPicker) CastPicker()
+                if (playersOpen) hub?.let { PlayersPanel(it) { playersOpen = false } }
+                hub?.let { JoinRequests(it, Modifier.align(Alignment.TopCenter).padding(top = 58.dp)) }
             }
         }
     }
@@ -519,6 +538,12 @@ class GameActivity : ComponentActivity() {
                 if (!storeEdition) {
                     val casting = caster?.status?.collectAsState()?.value?.phase.let { it == CastPhase.STREAMING || it == CastPhase.CONNECTING }
                     MenuItem(if (casting) "TV: connected" else "Cast to TV") { menuOpen = false; castPicker = true }
+                    val joined = hub?.players?.collectAsState()?.value?.size ?: 0
+                    MenuItem(if (joined > 0) "Players (${joined + 1})" else "Players") {
+                        if (hub == null) hub = PlayerHub(this@GameActivity, game.system.pad, game.title, remoteInput)
+                        menuOpen = false
+                        playersOpen = true
+                    }
                 }
                 MenuItem("Edit control layout") {
                     draft = padLayout
@@ -708,6 +733,7 @@ class GameActivity : ComponentActivity() {
         runCatching { unregisterReceiver(noisyReceiver) }
         caster?.release()
         caster = null
+        hub?.stop()
         super.onDestroy()
     }
 

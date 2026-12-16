@@ -134,6 +134,9 @@ dependencies {
     // .rar archives (RAR4; RAR5 gets a clear message).
     implementation("com.github.junrar:junrar:7.5.5")
 
+    // QR codes for inviting friends' phones as controllers
+    implementation("com.google.zxing:core:3.5.3")
+
     // TV casting (friends edition only): Google Cast opens our page on the TV,
     // WebRTC carries the game picture to it with almost no buffering.
     "fullImplementation"("com.google.android.gms:play-services-cast-framework:22.0.0")
