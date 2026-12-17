@@ -53,7 +53,7 @@ fun AddGamesArt(modifier: Modifier = Modifier, label: String = "Add games") {
     val placeholder = remember(system) { Game(id = "add-${system.name}", title = label, system = system, path = "") }
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        CartridgeArt(placeholder, Modifier.fillMaxSize(), tilt = spin.value)
+        CartridgeArt(placeholder, Modifier.fillMaxSize(), tilt = spin.value, systemLabel = true)
         val badge = minOf(maxWidth, maxHeight) * 0.3f
         Box(
             Modifier.align(Alignment.BottomEnd).padding(badge * 0.1f).size(badge).clip(CircleShape).background(Bd.Flame),

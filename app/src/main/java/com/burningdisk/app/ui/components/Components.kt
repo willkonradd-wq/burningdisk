@@ -73,6 +73,8 @@ fun GameArt(
     focused: Boolean = false,
     coverPath: String? = null,
     corner: Dp = 6.dp,
+    /** Show the console's name big in the middle (and no corner tag) instead of the title's initials. */
+    systemLabel: Boolean = false,
 ) {
     val initials = title.split(' ', '-', ':')
         .filter { it.isNotBlank() && it.first().isLetterOrDigit() }
@@ -101,14 +103,15 @@ fun GameArt(
             Image(image, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         } else {
             Text(
-                initials,
+                if (systemLabel) system.shortName else initials,
                 modifier = Modifier.align(Alignment.Center),
                 color = Color.White.copy(alpha = 0.92f),
-                fontSize = (unit * 0.34f).sp,
+                fontSize = (unit * if (systemLabel) (0.9f / maxOf(2, system.shortName.length)).coerceAtMost(0.34f) else 0.34f).sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
             )
         }
-        Text(
+        if (!systemLabel) Text(
             system.shortName,
             modifier = Modifier
                 .align(Alignment.BottomStart)

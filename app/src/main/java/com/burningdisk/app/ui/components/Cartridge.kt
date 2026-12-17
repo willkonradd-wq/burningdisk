@@ -66,7 +66,7 @@ private fun specFor(system: GameSystem): CartSpec = when (system) {
  * label. [tilt] turns it in degrees; when [idle] it sways gently on its own.
  */
 @Composable
-fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, idle: Boolean = false) {
+fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, idle: Boolean = false, systemLabel: Boolean = false) {
     val spec = specFor(game.system)
     val sway = if (idle) {
         val t = rememberInfiniteTransition(label = "sway")
@@ -99,7 +99,7 @@ fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, id
                     .size(w * l.w, h * l.h)
                     .clip(RoundedCornerShape(if (spec.disc) 1.dp else 3.dp)),
             ) {
-                GameArt(game.title, game.system, game.isHack, Modifier.fillMaxSize(), coverPath = game.coverPath, corner = 0.dp)
+                GameArt(game.title, game.system, game.isHack, Modifier.fillMaxSize(), coverPath = game.coverPath, corner = 0.dp, systemLabel = systemLabel)
             }
             // Gloss across the label and body that slides as it turns.
             Canvas(Modifier.fillMaxSize()) { drawGloss(spec, angle) }
