@@ -1,5 +1,9 @@
 package com.burningdisk.app.ui.vault
 
+import com.burningdisk.app.data.discImportTip
+import com.burningdisk.app.data.supportedSystemsText
+import com.burningdisk.app.data.longLabel
+import com.burningdisk.app.data.label
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -115,7 +119,7 @@ fun BaseRomScreen(onBack: () -> Unit) {
                             Text(rom.knownAs ?: rom.fileName, color = Color.White, fontSize = 15.sp)
                             Text(
                                 buildString {
-                                    append(rom.system?.fullName ?: "Unknown system")
+                                    append(rom.system?.longLabel ?: "Unknown system")
                                     append(" · CRC32 ${rom.crc32} · ${rom.size / 1024} KB")
                                     if (rom.knownAs == null) append(" · unrecognised version")
                                 },

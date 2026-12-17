@@ -191,7 +191,8 @@ fun SavesScreen(onBack: () -> Unit) {
                         if (game.system == GameSystem.NDS) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "DS: .sav files from DraStic, melonDS or other emulators work, as do DeSmuME .dsv files.",
+                                if (com.burningdisk.app.data.storeEdition) "Dual-screen games: .sav files from other emulators work, as do .dsv files."
+                                else "DS: .sav files from DraStic, melonDS or other emulators work, as do DeSmuME .dsv files.",
                                 color = Bd.Muted, fontSize = 11.sp,
                             )
                         }

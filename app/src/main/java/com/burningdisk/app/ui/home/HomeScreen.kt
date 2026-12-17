@@ -1,5 +1,9 @@
 package com.burningdisk.app.ui.home
 
+import com.burningdisk.app.data.discImportTip
+import com.burningdisk.app.data.supportedSystemsText
+import com.burningdisk.app.data.longLabel
+import com.burningdisk.app.data.label
 import com.burningdisk.app.ui.components.AddGamesArt
 import com.burningdisk.app.ui.components.TileMenu
 import com.burningdisk.app.ui.components.TileMenuEntry
@@ -159,7 +163,7 @@ fun HomeScreen(
             }
             val msg = when {
                 r == null -> "Import failed: ${result.exceptionOrNull()?.message}"
-                r.added.isEmpty() -> "No playable games found in that file. BurningDisk plays GB, GBC, GBA, NES, SNES, N64, DS and PS1 games."
+                r.added.isEmpty() -> "No playable games found in that file. $supportedSystemsText"
                 r.skipped.isNotEmpty() -> "Added ${r.added.size} game(s). Skipped ${r.skipped.size} unsupported file(s)."
                 else -> "Added ${r.added.size} game(s)."
             }
@@ -266,7 +270,7 @@ fun HomeScreen(
                         focused = isFocused,
                         onClick = { if (isFocused) play(game) else focused = i + 1 },
                         title = game.title,
-                        subtitle = game.system.fullName,
+                        subtitle = game.system.longLabel,
                     ) { size ->
                         CartridgeArt(game, Modifier.size(size), idle = isFocused)
                     }
@@ -306,9 +310,8 @@ fun HomeScreen(
                 GlassPanel(Modifier.widthIn(max = 520.dp)) {
                     Text(
                         if (games.isEmpty())
-                            "Welcome to BurningDisk. Import your own ROMs, or add a clean base ROM and patch a hack onto it. " +
-                                "Plays GB, GBC, GBA, NES, SNES, N64, DS and PS1."
-                        else "Import more games: pick one or several files. For PS1 discs, select the .cue together with its .bin files.",
+                            "Welcome to BurningDisk. Import your own ROMs, or add a clean base ROM and patch a hack onto it. $supportedSystemsText"
+                        else "Import more games: pick one or several files. $discImportTip",
                         color = Bd.Muted,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -472,7 +475,7 @@ private fun AboutCard(game: Game) {
     Column {
         Text("ABOUT", style = MaterialTheme.typography.labelSmall, color = Bd.Muted)
         Spacer(Modifier.height(6.dp))
-        Text(game.system.fullName, color = Color.White, fontSize = 14.sp)
+        Text(game.system.longLabel, color = Color.White, fontSize = 14.sp)
         if (game.isHack) {
             Text("ROM hack of ${game.baseGame ?: "unknown base"}", color = Bd.Muted, fontSize = 12.sp)
         }

@@ -1,5 +1,9 @@
 package com.burningdisk.app.game
 
+import com.burningdisk.app.data.discImportTip
+import com.burningdisk.app.data.supportedSystemsText
+import com.burningdisk.app.data.longLabel
+import com.burningdisk.app.data.label
 import com.burningdisk.app.ui.components.TileMenu
 import com.burningdisk.app.ui.components.TileMenuEntry
 import android.content.res.Configuration
@@ -312,7 +316,7 @@ class GameActivity : ComponentActivity() {
         lifecycleScope.launch {
             retroView.getGLRetroErrors().collect { code ->
                 val msg = when (code) {
-                    GLRetroView.ERROR_LOAD_LIBRARY -> "The ${game.system.shortName} emulator core is missing from this build."
+                    GLRetroView.ERROR_LOAD_LIBRARY -> "The ${game.system.label} emulator core is missing from this build."
                     GLRetroView.ERROR_LOAD_GAME -> "The emulator couldn't load this game. The file may be damaged or need a BIOS."
                     GLRetroView.ERROR_GL_NOT_COMPATIBLE -> "This game needs graphics features your phone doesn't support."
                     else -> "The emulator hit an error ($code)."
@@ -558,7 +562,7 @@ class GameActivity : ComponentActivity() {
             TileMenuEntry("Reset game", Icons.Filled.RestartAlt) { retroView.reset(); menuOpen = false },
             TileMenuEntry("Quit", Icons.Filled.ExitToApp, danger = true) { finish() },
         )
-        TileMenu(game.title, "Paused · ${game.system.fullName}", entries) { menuOpen = false }
+        TileMenu(game.title, "Paused · ${game.system.longLabel}", entries) { menuOpen = false }
     }
 
     @Composable
@@ -635,11 +639,11 @@ class GameActivity : ComponentActivity() {
                     editing = false
                     toast("Layout saved for ${game.title}")
                 }
-                EditorChip("Save for all ${game.system.shortName} games") {
+                EditorChip("Save for all ${game.system.label} games") {
                     layouts.saveForSystem(game, portrait, draft, castLayout)
                     padLayout = draft
                     editing = false
-                    toast("Layout saved for every ${game.system.shortName} game")
+                    toast("Layout saved for every ${game.system.label} game")
                 }
                 EditorChip("Skin: ${skinChoice.label}") {
                     val next = SkinChoice.entries[(skinChoice.ordinal + 1) % SkinChoice.entries.size]

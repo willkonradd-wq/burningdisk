@@ -1,5 +1,9 @@
 package com.burningdisk.app.ui.components
 
+import com.burningdisk.app.data.discImportTip
+import com.burningdisk.app.data.supportedSystemsText
+import com.burningdisk.app.data.longLabel
+import com.burningdisk.app.data.label
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -103,16 +107,16 @@ fun GameArt(
             Image(image, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         } else {
             Text(
-                if (systemLabel) system.shortName else initials,
+                if (systemLabel) system.label else initials,
                 modifier = Modifier.align(Alignment.Center),
                 color = Color.White.copy(alpha = 0.92f),
-                fontSize = (unit * if (systemLabel) (0.9f / maxOf(2, system.shortName.length)).coerceAtMost(0.34f) else 0.34f).sp,
+                fontSize = (unit * if (systemLabel) (0.9f / maxOf(2, system.label.length)).coerceAtMost(0.34f) else 0.34f).sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )
         }
         if (!systemLabel) Text(
-            system.shortName,
+            system.label,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding((unit * 0.06f).dp)

@@ -266,7 +266,7 @@ fun PatchScreen(catalogId: String?, onBack: () -> Unit, onDone: (Game) -> Unit) 
                         Spacer(Modifier.width(12.dp))
                         CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text("Patching… DS games can take a minute.", color = Bd.Muted, fontSize = 12.sp)
+                        Text("Patching… big games can take a minute.", color = Bd.Muted, fontSize = 12.sp)
                     }
                 }
             }
