@@ -45,7 +45,7 @@ From then on, builds on `main` sign the store edition with this key. Pull-reques
 4. **New personal accounts:** run a **closed test with at least 12 testers for 14 days in a row** before you can apply for production. Testers must join through the Play link and install from Play.
 5. Fill in:
    - **Privacy policy URL:** `https://github.com/willkonradd-wq/burningdisk/blob/main/docs/privacy-policy.md`
-   - **Data safety:** no data collected, no data shared.
+   - **Data safety:** collected (by Google's Cast SDK, not by you): **App activity → App interactions** and **App info and performance → Diagnostics**; purpose **Analytics**; not shared; encrypted in transit; can't be deleted on request (it's anonymous and short-lived); collection is required for casting. Everything else: not collected. Casting, the TV-browser screen and friends' controllers stay on the local network. See https://developers.google.com/cast/docs/android_sender/data_disclosure
    - **Ads:** no. **Target audience:** 13+ (or 18+ to be safe). **Content rating:** answer the questionnaire (no violence etc. in the app itself).
 
 ## 4. Store listing: keep it clean
