@@ -180,10 +180,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: BurningDisk-${{ github.run_number }}
-          path: |
-            BurningDisk-${{ github.run_number }}.apk
-            BurningDisk-Store-${{ github.run_number }}.apk
-            BurningDisk-Store-${{ github.run_number }}.aab
+          # Only the friends edition. The Play edition goes into a private draft release below.
+          path: BurningDisk-${{ github.run_number }}.apk
 
       - name: Publish a release you can download on your phone
         env:
@@ -205,11 +203,20 @@ jobs:
           STORE_AAB="BurningDisk-Store-${{ github.run_number }}.aab"
           {
             echo "**$APK** is the full edition: download it on your Android phone to install or update."
-            echo "$STORE_APK / $STORE_AAB are the Google Play edition (the .aab is what you upload to Play). Built from ${TARGET:0:7}."
+            echo "The Google Play edition is kept in a private draft release (only the repo owner can see it). Built from ${TARGET:0:7}."
             echo
             cat inspect.md
           } > notes.md
-          gh release create "$TAG" "$APK" "$STORE_APK" "$STORE_AAB" --target "$TARGET" --title "$TITLE" $FLAGS --notes-file notes.md
+          gh release create "$TAG" "$APK" --target "$TARGET" --title "$TITLE" $FLAGS --notes-file notes.md
+          # Google Play edition: a DRAFT release, visible only to people with write access to the repo.
+          PLAY_TAG="play-${{ github.run_number }}"
+          gh release create "$PLAY_TAG" "$STORE_APK" "$STORE_AAB" --draft --target "$TARGET" \
+            --title "Google Play edition #${{ github.run_number }} (private)" \
+            --notes "Private draft. $STORE_AAB is what you upload to Play Console. Do not publish this release."
+          # Clean-up: remove any Play edition files left on PUBLIC releases from older builds.
+          gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate \
+            --jq '.[] | select(.draft == false) | .assets[] | select(.name | startswith("BurningDisk-Store-")) | .id' |
+            while read -r ID; do gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$ID" && echo "removed public asset $ID"; done
           # A fixed link that always points at the newest build.
           cp "$APK" BurningDisk.apk
           gh release delete latest-build -y --cleanup-tag || true
