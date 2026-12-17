@@ -389,8 +389,7 @@ private fun TopBar(
         Spacer(Modifier.width(10.dp))
         Image(
             painterResource(com.burningdisk.app.R.drawable.bd_logo), null,
-            modifier = Modifier.size(30.dp),
-            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+            modifier = Modifier.size(30.dp).clip(CircleShape),
         )
         Spacer(Modifier.width(6.dp))
         Text("BurningDisk", color = Bd.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
