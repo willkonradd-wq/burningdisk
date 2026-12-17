@@ -98,6 +98,43 @@ enum class SnesCore(val label: String, val library: String, val options: List<Co
 
 val storeEdition: Boolean get() = com.burningdisk.app.BuildConfig.STORE_EDITION
 
+/**
+ * Names shown to people. The Play edition never names a console maker's
+ * products (store policy on trademarks), so it uses generic descriptions;
+ * the friends edition uses the familiar names.
+ */
+val GameSystem.label: String get() = if (!storeEdition) shortName else when (this) {
+    GameSystem.NES -> "8-bit"
+    GameSystem.SNES -> "16-bit"
+    GameSystem.GB -> "Mono"
+    GameSystem.GBC -> "Color"
+    GameSystem.GBA -> "32-bit"
+    GameSystem.N64 -> "64-bit"
+    GameSystem.NDS -> "Dual"
+    GameSystem.PSX -> "Disc"
+}
+
+val GameSystem.longLabel: String get() = if (!storeEdition) fullName else when (this) {
+    GameSystem.NES -> "8-bit console"
+    GameSystem.SNES -> "16-bit console"
+    GameSystem.GB -> "Mono handheld"
+    GameSystem.GBC -> "Color handheld"
+    GameSystem.GBA -> "32-bit handheld"
+    GameSystem.N64 -> "64-bit console"
+    GameSystem.NDS -> "Dual-screen handheld"
+    GameSystem.PSX -> "Disc console"
+}
+
+/** "Plays …" for help text. */
+val supportedSystemsText: String get() =
+    if (storeEdition) "Plays classic 8-bit to 64-bit consoles, color and mono handhelds, dual-screen handhelds and disc-based games."
+    else "Plays GB, GBC, GBA, NES, SNES, N64, DS and PS1."
+
+/** How to import disc games. */
+val discImportTip: String get() =
+    if (storeEdition) "For disc games, pick the .cue together with its .bin files."
+    else "For PS1 discs, pick the .cue together with its .bin files."
+
 private fun snesCore(choice: SnesCore) = if (storeEdition) SnesCore.BSNES else choice
 
 /** The emulator core file for this console, honouring the SNES choice. */

@@ -150,7 +150,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Choice("Game orientation", OrientationMode.entries, s.gameOrientation, { it.label }) { v -> set { it.copy(gameOrientation = v) } }
                     Hint("Portrait puts the game on top and the controls underneath. Auto-rotate follows your phone (and its rotation lock).")
                     Choice("Screen filter", ScreenFilter.entries, s.filter, { it.label }) { v -> set { it.copy(filter = v) } }
-                    Hint("Auto keeps 2D games pixel-sharp and smooths N64 and PS1.")
+                    Hint("Auto keeps 2D games pixel-sharp and smooths 3D games.")
                 }
 
                 Section("Gameplay") {
@@ -213,7 +213,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Section("Touch controls") {
                     Label("Controller skin")
                     SkinPicker(s.padSkin) { v -> set { it.copy(padSkin = v) } }
-                    Hint("Match console picks a look for each system, like the Game Boy's grey body or coloured Super buttons. The skin also fills the space around the game.")
+                    Hint("Match console picks a look for each system, like a grey handheld body or coloured 16-bit buttons. The skin also fills the space around the game.")
                     SliderRow("Opacity", s.padOpacity, 0.2f..1f, "${(s.padOpacity * 100).toInt()}%") { v -> set { it.copy(padOpacity = v) } }
                     SliderRow("Size", s.padScale, 0.8f..1.3f, "${(s.padScale * 100).toInt()}%") { v -> set { it.copy(padScale = v) } }
                     Toggle("Vibrate on press", null, s.haptics) { v -> set { it.copy(haptics = v) } }

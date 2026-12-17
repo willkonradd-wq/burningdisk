@@ -1,5 +1,9 @@
 package com.burningdisk.app.ui.home
 
+import com.burningdisk.app.data.discImportTip
+import com.burningdisk.app.data.supportedSystemsText
+import com.burningdisk.app.data.longLabel
+import com.burningdisk.app.data.label
 import com.burningdisk.app.ui.components.AddGamesArt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -283,7 +287,7 @@ private fun ConsoleChip(game: Game) {
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(game.system.accent))
         Spacer(Modifier.width(6.dp))
-        Text(game.system.fullName, color = Color.White, fontSize = 12.sp)
+        Text(game.system.longLabel, color = Color.White, fontSize = 12.sp)
     }
 }
 
@@ -307,8 +311,7 @@ private fun EmptyDetails(hasGames: Boolean, onImport: () -> Unit, onPatch: () ->
         Text(if (hasGames) "Add more games" else "Welcome to BurningDisk", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Import your own ROMs, or add a clean base ROM and patch a hack onto it. Plays GB, GBC, GBA, NES, SNES, N64, DS and PS1. " +
-                "For PS1 discs, pick the .cue together with its .bin files.",
+            "Import your own ROMs, or add a clean base ROM and patch a hack onto it. $supportedSystemsText $discImportTip",
             color = Bd.Muted, fontSize = 14.sp, lineHeight = 20.sp,
         )
         Spacer(Modifier.height(14.dp))
