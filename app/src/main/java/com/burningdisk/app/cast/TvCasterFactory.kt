@@ -5,6 +5,7 @@ import com.burningdisk.app.data.SettingsStore
 import com.google.android.gms.cast.framework.CastOptions
 import com.google.android.gms.cast.framework.OptionsProvider
 import com.google.android.gms.cast.framework.SessionProvider
+import com.google.android.gms.cast.framework.media.CastMediaOptions
 
 
 /** BurningDisk's own published Cast receiver (docs/cast on GitHub Pages). */
@@ -26,6 +27,8 @@ class CastOptionsProvider : OptionsProvider {
         return CastOptions.Builder()
             .setReceiverApplicationId(id)
             .setStopReceiverApplicationWhenEndingSession(true)
+            // No media notification or media session: we never use Cast's media player.
+            .setCastMediaOptions(CastMediaOptions.Builder().setNotificationOptions(null).setMediaSessionEnabled(false).build())
             .build()
     }
 
