@@ -12,8 +12,8 @@ internal const val PLACEHOLDER_APP_ID = "CC1AD845"
 /** A Cast receiver application ID is 8 letters or digits, e.g. "A1B2C3D4". */
 fun isValidCastAppId(id: String) = Regex("[A-Z0-9]{8}").matches(id)
 
-fun createTvCaster(context: Context, appId: String): TvCaster? =
-    if (isValidCastAppId(appId)) CastTvCaster(context.applicationContext, appId) else null
+/** Always available in this edition: Google Cast needs a receiver ID, the browser screen doesn't. */
+fun createTvCaster(context: Context, appId: String): TvCaster? = CastTvCaster(context.applicationContext, appId)
 
 /** Tells the Cast library which TV app ("receiver") BurningDisk opens. */
 class CastOptionsProvider : OptionsProvider {

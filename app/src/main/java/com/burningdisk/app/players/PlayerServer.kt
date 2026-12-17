@@ -15,14 +15,16 @@ import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /**
- * A deliberately tiny web server for the browser controller: it serves one
- * page and speaks just enough WebSocket to receive button presses. It only
- * runs while the host is inviting players and only listens on the local
- * network; every request must carry the session's join [token].
+ * A deliberately tiny web server: it serves one page and speaks just enough
+ * WebSocket for that page to talk to the app. Used for friends' controllers
+ * and for showing the game in a TV's web browser. It only runs while that
+ * feature is switched on and only listens on the local network. With a
+ * [token], every request must carry it; without one (the TV page, whose
+ * address is typed with a remote), the app asks the host to approve instead.
  */
 internal class PlayerServer(
     private val page: ByteArray,
-    private val token: String,
+    private val token: String?,
     private val onSocket: (WebSocketConn) -> Unit,
 ) {
     private var server: ServerSocket? = null
@@ -76,7 +78,7 @@ internal class PlayerServer(
 
             when {
                 path == "/ws" && headers["upgrade"].equals("websocket", true) -> {
-                    if (key != token) return respond(out, 403, "text/plain", "Old or missing join code".toByteArray(), socket)
+                    if (token != null && key != token) return respond(out, 403, "text/plain", "Old or missing join code".toByteArray(), socket)
                     val wsKey = headers["sec-websocket-key"] ?: return respond(out, 400, "text/plain", ByteArray(0), socket)
                     val accept = Base64.encodeToString(
                         MessageDigest.getInstance("SHA-1").digest((wsKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),

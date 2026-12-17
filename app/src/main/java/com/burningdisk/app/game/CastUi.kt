@@ -114,7 +114,7 @@ fun CastPickerDialog(
 @Composable
 private fun CasterBody(caster: TvCaster) {
     DisposableEffect(caster) {
-        caster.startDiscovery()
+        if (caster.castReady) caster.startDiscovery()
         onDispose { caster.stopDiscovery() }
     }
     val status by caster.status.collectAsState()
@@ -134,7 +134,9 @@ private fun CasterBody(caster: TvCaster) {
             status.message?.let {
                 Text(it, color = if (status.phase == CastPhase.ERROR) Bd.Gold else Bd.Muted, fontSize = 13.sp)
             }
-            if (devices.isEmpty()) {
+            if (!caster.castReady) {
+                Muted("Google Cast isn't set up (Settings → TV casting needs a receiver ID). You can still use a TV's web browser below.")
+            } else if (devices.isEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = Bd.Muted, strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
@@ -159,8 +161,55 @@ private fun CasterBody(caster: TvCaster) {
                     }
                 }
             }
+            BrowserScreenSection(caster)
         }
     }
+}
+
+/** For TVs without Google Cast: Fire TV's Silk browser, Samsung and LG browsers, consoles, laptops. */
+@Composable
+private fun BrowserScreenSection(caster: TvCaster) {
+    val addresses by caster.browserAddresses.collectAsState()
+    val screens by caster.browserScreens.collectAsState()
+    Spacer(Modifier.size(4.dp))
+    Text("No Google Cast on this TV?", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    if (addresses.isEmpty()) {
+        Muted("Show the game in the TV's web browser instead: Fire TV (Silk), Samsung, LG, game consoles. Nothing to install.")
+        Button("Use the TV's web browser") { caster.startBrowserScreen() }
+        return
+    }
+    Muted("On the TV, open its web browser and go to:")
+    addresses.forEach { a ->
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(a.url.removePrefix("http://"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (a.label == "Your hotspot") "If the TV joined your hotspot" else "If the TV is on the same Wi-Fi as you", color = Bd.Muted, fontSize = 11.sp)
+        }
+    }
+    if (screens.isEmpty()) {
+        Muted("The TV will show a 4-digit code. It appears here for you to approve, so no one else can take the picture.")
+    } else {
+        Muted("Connect only if the code matches the one on the TV:")
+        screens.forEach { sc ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(sc.code, color = Bd.Gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(sc.address.ifBlank { "TV browser" }, color = Bd.Muted, fontSize = 11.sp)
+                }
+                Text(
+                    "Connect",
+                    color = Color.White, fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Bd.Flame.copy(alpha = 0.85f))
+                        .clickable { caster.approveScreen(sc.id) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+    Button("Stop using the TV browser") { caster.stopBrowserScreen() }
 }
 
 @Composable

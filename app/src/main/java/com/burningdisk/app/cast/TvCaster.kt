@@ -6,6 +6,12 @@ import kotlinx.coroutines.flow.StateFlow
 /** A TV (or other Cast screen) found on the Wi-Fi. */
 data class TvDevice(val id: String, val name: String)
 
+/** A TV web browser that opened the BurningDisk screen page and is waiting for approval. */
+data class BrowserScreen(val id: String, val code: String, val address: String)
+
+/** Where a TV's browser can open the screen page: one per network the phone is on. */
+data class BrowserAddress(val label: String, val url: String)
+
 enum class CastPhase { IDLE, CONNECTING, STREAMING, ERROR }
 
 /** What the casting UI shows. Numbers are null until the TV has reported them. */
@@ -34,6 +40,18 @@ data class CastStatus(
 interface TvCaster {
     val status: StateFlow<CastStatus>
     val devices: StateFlow<List<TvDevice>>
+
+    /** False when Google Cast can't be used (no receiver ID set, or no Play services). */
+    val castReady: Boolean
+
+    // --- Showing the game in a TV's web browser (no Google Cast needed) ---
+    val browserAddresses: StateFlow<List<BrowserAddress>>
+    val browserScreens: StateFlow<List<BrowserScreen>>
+    /** Serve the screen page on the local network until [stopBrowserScreen]. */
+    fun startBrowserScreen()
+    fun stopBrowserScreen()
+    /** The host checked the code on the TV matches: stream to it. */
+    fun approveScreen(id: String)
 
     /** Start looking for TVs (while the picker is open). */
     fun startDiscovery()

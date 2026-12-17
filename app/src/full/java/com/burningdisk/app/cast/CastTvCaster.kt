@@ -17,6 +17,9 @@ import com.google.android.gms.cast.CastMediaControlIntent
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
+import com.burningdisk.app.players.PlayerHub
+import com.burningdisk.app.players.PlayerServer
+import com.burningdisk.app.players.WebSocketConn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -73,9 +76,19 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     private val _devices = MutableStateFlow<List<TvDevice>>(emptyList())
     override val devices: StateFlow<List<TvDevice>> = _devices.asStateFlow()
 
-    private val castContext: CastContext? = runCatching {
+    private val castContext: CastContext? = if (!isValidCastAppId(appId)) null else runCatching {
         CastContext.getSharedInstance(context).also { it.setReceiverApplicationId(appId) }
     }.onFailure { Log.w(TAG, "Cast unavailable", it) }.getOrNull()
+    override val castReady: Boolean get() = castContext != null
+
+    // TV web browser screen
+    private var browserServer: PlayerServer? = null
+    private var browserConn: WebSocketConn? = null
+    private val waiting = mutableMapOf<String, WebSocketConn>()
+    private val _browserAddresses = MutableStateFlow<List<BrowserAddress>>(emptyList())
+    override val browserAddresses: StateFlow<List<BrowserAddress>> = _browserAddresses.asStateFlow()
+    private val _browserScreens = MutableStateFlow<List<BrowserScreen>>(emptyList())
+    override val browserScreens: StateFlow<List<BrowserScreen>> = _browserScreens.asStateFlow()
 
     private val router = MediaRouter.getInstance(context)
     // List every Cast screen, not only ones already known to run our receiver.
@@ -149,6 +162,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
             )
         override fun onSessionEnding(s: CastSession) {}
         override fun onSessionEnded(s: CastSession, error: Int) {
+            if (browserConn != null) return  // we switched to a TV browser on purpose
             teardown()
             _status.value = CastStatus(message = "Disconnected from the TV.")
         }
@@ -166,7 +180,9 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
 
     init {
         if (castContext == null) {
-            _status.value = CastStatus(CastPhase.ERROR, message = "Casting needs Google Play services, which isn't available on this phone.")
+            if (isValidCastAppId(appId)) {
+                _status.value = CastStatus(CastPhase.ERROR, message = "Google Cast needs Google Play services, which isn't available on this phone. The TV's web browser still works.")
+            }
         } else {
             castContext.sessionManager.addSessionManagerListener(sessionListener, CastSession::class.java)
             castContext.sessionManager.currentCastSession?.takeIf { it.isConnected }?.let(::onSession)
@@ -199,8 +215,89 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
 
     override fun disconnect() {
         castContext?.sessionManager?.endCurrentSession(true)
+        browserConn?.let { c -> browserConn = null; c.close() }
         teardown()
         _status.value = CastStatus()
+    }
+
+    // ------------------------------------------------------------ TV web browser
+
+    override fun startBrowserScreen() {
+        if (browserServer != null) return refreshBrowserAddresses()
+        val page = runCatching { context.assets.open("tv/index.html").use { it.readBytes() } }.getOrNull() ?: return
+        val server = PlayerServer(page, token = null, onSocket = ::onBrowserSocket)
+        runCatching { server.start(preferredPort = 8724) }.onFailure {
+            return fail("Couldn't open the TV page: ${it.message}")
+        }
+        browserServer = server
+        refreshBrowserAddresses()
+    }
+
+    /** Short addresses to type with a remote, one per network (Wi-Fi first: the TV is usually on it). */
+    private fun refreshBrowserAddresses() {
+        val port = browserServer?.port ?: return
+        _browserAddresses.value = PlayerHub.joinNetworks(context)
+            .sortedBy { if (it.label == PlayerHub.WIFI) 0 else 1 }
+            .map { BrowserAddress(it.label, if (port == 80) "http://${it.address}" else "http://${it.address}:$port") }
+    }
+
+    override fun stopBrowserScreen() {
+        browserServer?.stop()
+        browserServer = null
+        _browserAddresses.value = emptyList()
+        synchronized(waiting) { waiting.values.forEach { it.close() }; waiting.clear() }
+        _browserScreens.value = emptyList()
+        if (browserConn != null) disconnect()
+    }
+
+    private fun onBrowserSocket(conn: WebSocketConn) {
+        var screenId: String? = null
+        conn.onText = { text ->
+            val msg = runCatching { JSONObject(text) }.getOrNull()
+            if (msg != null) main.post {
+                if (conn === browserConn) {
+                    onMessage(text)  // an approved screen: the usual video setup messages
+                } else if (msg.optString("type") == "hello") {
+                    // A new screen: hold it until the host checks the code it shows.
+                    val code = msg.optString("code").filter { it.isDigit() }.take(4)
+                    val id = msg.optString("rid").take(16)
+                    if (code.length == 4 && id.isNotEmpty()) {
+                        synchronized(waiting) {
+                            if (waiting.size >= 3 && id !in waiting) { conn.close(); return@post }  // no floods of fake screens
+                            waiting[id] = conn
+                        }
+                        screenId = id
+                        _browserScreens.update { list -> list.filterNot { it.id == id } + BrowserScreen(id, code, msg.optString("address").take(40)) }
+                    }
+                }
+            }
+        }
+        conn.onClose = {
+            main.post {
+                screenId?.let { id ->
+                    synchronized(waiting) { if (waiting[id] === conn) waiting.remove(id) }
+                    _browserScreens.update { list -> list.filterNot { it.id == id } }
+                }
+                if (conn === browserConn) {
+                    browserConn = null
+                    teardown()
+                    _status.value = CastStatus(message = "The TV's browser disconnected.")
+                }
+            }
+        }
+    }
+
+    override fun approveScreen(id: String) {
+        val conn = synchronized(waiting) { waiting.remove(id) } ?: return
+        _browserScreens.update { list -> list.filterNot { it.id == id } }
+        // One screen at a time: drop any Cast TV or earlier browser first.
+        castContext?.sessionManager?.endCurrentSession(true)
+        browserConn?.close()
+        teardown()
+        browserConn = conn
+        receiverId = null
+        _status.value = CastStatus(CastPhase.CONNECTING, "TV web browser", "Starting the picture…")
+        conn.send(JSONObject().put("type", "approved").toString())
     }
 
     // ------------------------------------------------------------ session + signalling
@@ -219,6 +316,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     }
 
     private fun send(json: JSONObject) {
+        browserConn?.let { it.send(json.toString()); return }
         val s = session ?: return
         main.post { runCatching { s.sendMessage(NAMESPACE, json.toString()) }.onFailure { Log.w(TAG, "send failed", it) } }
     }
@@ -579,7 +677,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     }
 
     override fun restartVideo() {
-        main.post { if (session != null) startPeer() }
+        main.post { if (session != null || browserConn != null) startPeer() }
     }
 
     override fun setTvStats(show: Boolean) {
@@ -597,6 +695,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     }
 
     override fun release() {
+        stopBrowserScreen()
         stopDiscovery()
         captureHandler.post { choreographer?.removeFrameCallback(vsync) }
         castContext?.sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
