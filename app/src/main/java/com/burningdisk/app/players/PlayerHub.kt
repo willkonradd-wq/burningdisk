@@ -240,6 +240,9 @@ class PlayerHub(
         }
     }
 
+    /** The slot the next allowed player would get, for the join prompt. */
+    fun nextFreeSlot(): Int? = synchronized(lock) { freeSlot() }
+
     private fun freeSlot(): Int? {
         val taken = _players.value.map { it.slot }.toSet()
         return (2..maxPlayers).firstOrNull { it !in taken }

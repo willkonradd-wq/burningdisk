@@ -5,8 +5,12 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Only used to download box art from thumbnails.libretro.com. -->
+    <!-- Local network only in the Play edition: casting to a TV, friends' phones as
+         controllers, and the TV-browser screen. The friends edition also uses it
+         to download box art from thumbnails.libretro.com. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <application
         android:allowBackup="true"
@@ -15,6 +19,10 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.BurningDisk">
+
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.burningdisk.app.cast.CastOptionsProvider" />
 
         <activity
             android:name=".MainActivity"

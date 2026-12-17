@@ -43,6 +43,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -271,14 +286,12 @@ class GameActivity : ComponentActivity() {
             audioEnabled = !gameMuted
         }
         lifecycle.addObserver(retroView)
-        if (!storeEdition) {
-            caster = createTvCaster(this, settings.castAppId)?.also {
-                it.attach(retroView)
-                it.setTvStats(settings.castShowStats)
-                castQuality = settings.castQuality
-                castCodec = settings.castCodec
-                applyCastVideo(restart = false)
-            }
+        caster = createTvCaster(this, settings.castAppId)?.also {
+            it.attach(retroView)
+            it.setTvStats(settings.castShowStats)
+            castQuality = settings.castQuality
+            castCodec = settings.castCodec
+            applyCastVideo(restart = false)
         }
         // Added after the view, so on pause this runs first, while the emulator
         // is still running and can hand over its save data.
@@ -483,7 +496,7 @@ class GameActivity : ComponentActivity() {
                 if (menuOpen) PauseMenu()
                 if (castPicker) CastPicker()
                 if (playersOpen) hub?.let { PlayersPanel(it) { playersOpen = false } }
-                hub?.let { JoinRequests(it, Modifier.align(Alignment.TopCenter).padding(top = 58.dp)) }
+                hub?.let { JoinRequests(it) }  // last: shows over everything
             }
         }
     }
@@ -513,174 +526,90 @@ class GameActivity : ComponentActivity() {
 
     @Composable
     private fun PauseMenu() {
-        Box(
+        val casting = caster?.status?.collectAsState()?.value?.phase.let { it == CastPhase.STREAMING || it == CastPhase.CONNECTING }
+        val joined = hub?.players?.collectAsState()?.value?.size ?: 0
+        val entries = listOf(
+            MenuEntry("Resume", Icons.Filled.PlayArrow) { menuOpen = false },
+            MenuEntry("Save state", Icons.Filled.Save) { saveState(); menuOpen = false },
+            MenuEntry("Load state", Icons.Filled.Restore) { loadState(); menuOpen = false },
+            MenuEntry("Speed ${gameSpeed}×", Icons.Filled.FastForward) { setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1) },
+            MenuEntry(if (gameMuted) "Sound off" else "Sound on", if (gameMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp) { setMuted(!gameMuted) },
+            MenuEntry(filter.label, Icons.Filled.Tune) {
+                filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
+                retroView.shader = shaderFor(filter)
+            },
+            MenuEntry(if (casting) "TV connected" else "Cast to TV", if (casting) Icons.Filled.CastConnected else Icons.Filled.Cast, highlight = casting) {
+                menuOpen = false; castPicker = true
+            },
+            MenuEntry(if (joined > 0) "Players (${joined + 1})" else "Players", Icons.Filled.Groups, highlight = joined > 0) {
+                if (hub == null) hub = PlayerHub(this@GameActivity, game.system.pad, game.title, remoteInput)
+                menuOpen = false
+                playersOpen = true
+            },
+            MenuEntry("Edit layout", Icons.Filled.Edit) {
+                draft = padLayout
+                selectedControl = null
+                menuOpen = false
+                editing = true
+            },
+            MenuEntry(if (showPad) "Hide controls" else "Show controls", if (showPad) Icons.Filled.VisibilityOff else Icons.Filled.Visibility) { showPad = !showPad },
+            MenuEntry("Reset game", Icons.Filled.RestartAlt) { retroView.reset(); menuOpen = false },
+            MenuEntry("Quit", Icons.Filled.ExitToApp, danger = true) { finish() },
+        )
+        BoxWithConstraints(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { menuOpen = false },
             contentAlignment = Alignment.Center,
         ) {
+            // A grid of tiles: everything visible at once, no scrolling (4 across sideways, 3 upright).
+            val cols = if (maxWidth > maxHeight) 4 else 3
+            val tile = minOf((maxWidth * 0.9f - 8.dp * (cols - 1)) / cols, 130.dp)
             Column(
                 Modifier
-                    .width(300.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(Bd.Night)
                     .clickable(interactionSource = null, indication = null) {}
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(game.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(game.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.width(tile * cols + 8.dp * (cols - 1)))
                 Text("Paused · ${game.system.fullName}", color = Bd.Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(6.dp))
-                MenuItem("Resume") { menuOpen = false }
-                MenuItem("Save state") { saveState(); menuOpen = false }
-                MenuItem("Load state") { loadState(); menuOpen = false }
-                MenuItem("Speed: ${gameSpeed}×") { setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1) }
-                MenuItem(if (gameMuted) "Sound: off" else "Sound: on") { setMuted(!gameMuted) }
-                MenuItem("Screen filter: ${filter.label}") {
-                    filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
-                    retroView.shader = shaderFor(filter)
+                entries.chunked(cols).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { MenuTile(it, tile) } }
                 }
-                if (!storeEdition) {
-                    val casting = caster?.status?.collectAsState()?.value?.phase.let { it == CastPhase.STREAMING || it == CastPhase.CONNECTING }
-                    MenuItem(if (casting) "TV: connected" else "Cast to TV") { menuOpen = false; castPicker = true }
-                    val joined = hub?.players?.collectAsState()?.value?.size ?: 0
-                    MenuItem(if (joined > 0) "Players (${joined + 1})" else "Players") {
-                        if (hub == null) hub = PlayerHub(this@GameActivity, game.system.pad, game.title, remoteInput)
-                        menuOpen = false
-                        playersOpen = true
-                    }
-                }
-                MenuItem("Edit control layout") {
-                    draft = padLayout
-                    selectedControl = null
-                    menuOpen = false
-                    editing = true
-                }
-                MenuItem(if (showPad) "Hide touch controls" else "Show touch controls") { showPad = !showPad }
-                MenuItem("Reset game") { retroView.reset(); menuOpen = false }
-                MenuItem("Quit to home", danger = true) { finish() }
             }
         }
     }
 
-    @Composable
-    private fun CastPicker() = CastPickerDialog(
-        caster,
-        castQuality,
-        castCodec,
-        onQuality = { q ->
-            castQuality = q
-            SettingsStore.get(this).update { it.copy(castQuality = q) }
-            applyCastVideo(restart = true)
-        },
-        onCodec = { c ->
-            castCodec = c
-            SettingsStore.get(this).update { it.copy(castCodec = c) }
-            applyCastVideo(restart = true)
-        },
-        onClose = { castPicker = false },
+    private class MenuEntry(
+        val label: String,
+        val icon: androidx.compose.ui.graphics.vector.ImageVector,
+        val danger: Boolean = false,
+        val highlight: Boolean = false,
+        val onClick: () -> Unit,
     )
 
-    private fun applyCastVideo(restart: Boolean) {
-        val c = caster ?: return
-        c.configure(castQuality.maxWidth, castQuality.maxHeight, castQuality.bitrate, castCodec.sdpName)
-        if (restart) c.restartVideo()
-    }
-
-    /** Toolbar shown while moving controls around. */
-    @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    private fun EditorBar(portrait: Boolean, modifier: Modifier) {
-        val id = selectedControl
-        val isScreen = id == SCREEN_ID
-        val current = id?.let { draft[it] ?: if (isScreen) defaultScreen(portrait) else controlInfo[it]?.default }
+    private fun MenuTile(e: MenuEntry, size: androidx.compose.ui.unit.Dp) {
         Column(
-            modifier
-                .padding(top = 8.dp)
-                .width(if (portrait) 340.dp else 430.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Bd.Night.copy(alpha = 0.92f))
-                .padding(12.dp),
+            Modifier
+                .width(size)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (e.highlight) Bd.Flame.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
+                .clickable(onClick = e.onClick)
+                .padding(vertical = 12.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Icon(e.icon, null, tint = if (e.danger) Bd.Flame else Color.White, modifier = Modifier.size(24.dp))
             Text(
-                "Editing ${if (castLayout) "TV controller" else ""} ${if (portrait) "portrait" else "landscape"} layout".replace("  ", " "),
-                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                e.label,
+                color = if (e.danger) Bd.Flame else Color.White,
+                fontSize = 12.sp,
+                maxLines = 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            if (id == null || current == null) {
-                Text(
-                    if (castLayout) "The TV shows the game, so this layout is just controls. Drag any control to move it; tap one to resize it."
-                    else "Drag the game screen or any control to move it. Tap one to resize it.",
-                    color = Bd.Muted, fontSize = 12.sp,
-                )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isScreen) "Game screen" else controlInfo[id]?.label ?: id, color = Bd.Flame, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text("Size ${(current.scale * 100).toInt()}%", color = Bd.Muted, fontSize = 12.sp)
-                }
-                Slider(
-                    value = current.scale,
-                    onValueChange = { v -> draft = draft + (id to current.copy(scale = v)) },
-                    valueRange = if (isScreen) 0.4f..1f else 0.6f..1.8f,
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Bd.Flame, inactiveTrackColor = Bd.Glass),
-                )
-                if (!isScreen) {
-                    EditorChip(if (current.hidden) "Show this control" else "Hide this control") {
-                        draft = draft + (id to current.copy(hidden = !current.hidden))
-                    }
-                }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                EditorChip("Save for this game", primary = true) {
-                    layouts.saveForGame(game, portrait, draft, castLayout)
-                    padLayout = draft
-                    editing = false
-                    toast("Layout saved for ${game.title}")
-                }
-                EditorChip("Save for all ${game.system.shortName} games") {
-                    layouts.saveForSystem(game, portrait, draft, castLayout)
-                    padLayout = draft
-                    editing = false
-                    toast("Layout saved for every ${game.system.shortName} game")
-                }
-                EditorChip("Skin: ${skinChoice.label}") {
-                    val next = SkinChoice.entries[(skinChoice.ordinal + 1) % SkinChoice.entries.size]
-                    skinChoice = next
-                    SettingsStore.get(this@GameActivity).update { it.copy(padSkin = next) }
-                }
-                EditorChip("Reset") { draft = emptyMap(); selectedControl = null }
-                EditorChip("Cancel") { editing = false }
-            }
         }
-    }
-
-    @Composable
-    private fun EditorChip(label: String, primary: Boolean = false, onClick: () -> Unit) {
-        Text(
-            label,
-            color = if (primary) Bd.Ember else Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .clickable(onClick = onClick)
-                .background(if (primary) Color.White else Color.White.copy(alpha = 0.14f))
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-        )
-    }
-
-    @Composable
-    private fun MenuItem(label: String, danger: Boolean = false, onClick: () -> Unit) {
-        Text(
-            label,
-            color = if (danger) Bd.Flame else Color.White,
-            fontSize = 15.sp,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onClick)
-                .background(Color.White.copy(alpha = 0.06f))
-                .padding(horizontal = 14.dp, vertical = 11.dp)
-                .width(268.dp),
-        )
     }
 
     // ------------------------------------------------------------ saving

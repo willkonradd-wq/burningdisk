@@ -149,37 +149,29 @@ fun SettingsScreen(onBack: () -> Unit) {
                     ) { v -> set { it.copy(resumeWhereLeft = v) } }
                 }
 
-                if (!storeEdition) Section("TV casting") {
-                    var appId by remember { mutableStateOf(s.castAppId) }
-                    val valid = Regex("[A-Z0-9]{8}").matches(appId)
-                    Hint("Play on a TV with Google Cast built in while your phone stays the controller. Pick Cast to TV from a game's pause menu.")
-                    androidx.compose.material3.OutlinedTextField(
-                        value = appId,
-                        onValueChange = { v ->
-                            appId = v.uppercase().filter { it.isLetterOrDigit() }.take(8)
-                            store.update { it.copy(castAppId = appId) }
-                        },
-                        label = { Text("Cast receiver ID") },
-                        placeholder = { Text("e.g. A1B2C3D4") },
-                        singleLine = true,
-                        isError = appId.isNotEmpty() && !valid,
-                    )
-                    Hint(
-                        when {
-                            appId.isEmpty() -> "The 8-character Application ID from cast.google.com/publish (receiver URL willkonradd-wq.github.io/burningdisk/cast/)."
-                            !valid -> "Should be 8 letters or numbers."
-                            else -> "Ready. If casting was already used since the app opened, close and reopen BurningDisk once."
-                        },
-                    )
+                Section("TV & friends") {
+                    Hint("Pause menu → Cast to TV shows the game on a TV (Google Cast or the TV's web browser); Players lets friends join with their phones. Both stay on your local Wi-Fi.")
                     Choice("Controller orientation", OrientationMode.entries, s.castOrientation, { it.label }) { v -> set { it.copy(castOrientation = v) } }
-                    Hint("While casting, the phone shows only the controls, with their own layout. Change it from the pause menu → Edit control layout while connected.")
                     Choice("TV picture", com.burningdisk.app.data.CastQuality.entries, s.castQuality, { it.label }) { v -> set { it.copy(castQuality = v) } }
-                    Hint("Fastest sends a smaller picture that the TV decodes sooner, for the quickest controls. Sharpest looks best on big TVs.")
                     Choice("Video format", com.burningdisk.app.data.CastCodec.entries, s.castCodec, { it.label }) { v -> set { it.copy(castCodec = v) } }
-                    Hint("Some TVs decode one faster than the other. Compare the delay readout on your TV. You can also switch both from the Cast to TV panel while playing.")
-                    Toggle("Show speed readout on the TV", "Frame rate and delay in the corner of the TV, for testing.", s.castShowStats) { v ->
+                    Toggle("Speed readout on the TV", "Frame rate and delay in the TV's corner.", s.castShowStats) { v ->
                         set { it.copy(castShowStats = v) }
                     }
+                    if (!storeEdition) {
+                        var appId by remember { mutableStateOf(s.castAppId) }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = appId,
+                            onValueChange = { v ->
+                                appId = v.uppercase().filter { it.isLetterOrDigit() }.take(8)
+                                store.update { it.copy(castAppId = appId) }
+                            },
+                            label = { Text("Custom Cast receiver ID (optional)") },
+                            placeholder = { Text("Built-in: 07AAF72B") },
+                            singleLine = true,
+                            isError = appId.isNotEmpty() && !Regex("[A-Z0-9]{8}").matches(appId),
+                        )
+                    }
+                }
                 }
 
                 Section("Audio") {

@@ -384,9 +384,8 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
             .createPeerConnectionFactory()
             .also { this.factory = it; factoryCodec = codec }
 
-        val config = PeerConnection.RTCConfiguration(
-            listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()),
-        ).apply {
+        // No STUN/TURN servers: the picture only ever travels over the local network.
+        val config = PeerConnection.RTCConfiguration(emptyList()).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
