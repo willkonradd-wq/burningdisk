@@ -1,5 +1,10 @@
 package com.burningdisk.app.ui.home
 
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.Menu
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -355,18 +360,41 @@ private fun TopBar(
 ) {
     var now by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalTime.now(); delay(15_000) } }
+    var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (!storeEdition) FunctionIcon(Icons.Filled.Explore, "Discover", onDiscover)
-            FunctionIcon(Icons.Filled.AutoFixHigh, "Patch", onPatch)
-            FunctionIcon(Icons.Filled.Save, "Saves", onSaves)
-            FunctionIcon(Icons.Filled.Inventory2, "Base ROMs", onBaseRoms)
-            FunctionIcon(Icons.Filled.Settings, "Settings", onSettings)
+        // Everything besides the games lives behind the menu button.
+        Box {
+            Icon(
+                Icons.Filled.Menu, "Menu", tint = Color.White,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Bd.Glass).clickable { menuOpen = true }.padding(8.dp).size(22.dp),
+            )
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                modifier = Modifier.background(Bd.Night),
+            ) {
+                @Composable
+                fun item(icon: ImageVector, label: String, onClick: () -> Unit) = DropdownMenuItem(
+                    text = { Text(label, color = Color.White, fontSize = 15.sp) },
+                    leadingIcon = { Icon(icon, null, tint = Bd.Flame) },
+                    onClick = { menuOpen = false; onClick() },
+                )
+                item(Icons.Filled.AutoFixHigh, "Patch a game", onPatch)
+                item(Icons.Filled.Save, "Saves", onSaves)
+                item(Icons.Filled.Inventory2, "Base ROMs", onBaseRoms)
+                if (!storeEdition) item(Icons.Filled.Explore, "Discover hacks", onDiscover)
+                item(Icons.Filled.Settings, "Settings", onSettings)
+            }
         }
         Spacer(Modifier.width(10.dp))
+        Image(
+            painterResource(com.burningdisk.app.R.drawable.bd_logo), null,
+            modifier = Modifier.size(30.dp),
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text("BurningDisk", color = Bd.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Spacer(Modifier.weight(1f))
         // Tap the picture to change it.
         val context = LocalContext.current
         val store = remember { SettingsStore.get(context) }
@@ -391,22 +419,6 @@ private fun TopBar(
                 fontWeight = FontWeight.Light,
             )
         }
-    }
-}
-
-@Composable
-private fun FunctionIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .background(Bd.Glass)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = Color.White, fontSize = 13.sp)
     }
 }
 
