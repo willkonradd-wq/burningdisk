@@ -581,6 +581,113 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    @Composable
+    private fun CastPicker() = CastPickerDialog(
+        caster,
+        castQuality,
+        castCodec,
+        onQuality = { q ->
+            castQuality = q
+            SettingsStore.get(this).update { it.copy(castQuality = q) }
+            applyCastVideo(restart = true)
+        },
+        onCodec = { c ->
+            castCodec = c
+            SettingsStore.get(this).update { it.copy(castCodec = c) }
+            applyCastVideo(restart = true)
+        },
+        onClose = { castPicker = false },
+    )
+
+    private fun applyCastVideo(restart: Boolean) {
+        val c = caster ?: return
+        c.configure(castQuality.maxWidth, castQuality.maxHeight, castQuality.bitrate, castCodec.sdpName)
+        if (restart) c.restartVideo()
+    }
+
+    /** Toolbar shown while moving controls around. */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun EditorBar(portrait: Boolean, modifier: Modifier) {
+        val id = selectedControl
+        val isScreen = id == SCREEN_ID
+        val current = id?.let { draft[it] ?: if (isScreen) defaultScreen(portrait) else controlInfo[it]?.default }
+        Column(
+            modifier
+                .padding(top = 8.dp)
+                .width(if (portrait) 340.dp else 430.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Bd.Night.copy(alpha = 0.92f))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                "Editing ${if (castLayout) "TV controller" else ""} ${if (portrait) "portrait" else "landscape"} layout".replace("  ", " "),
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            )
+            if (id == null || current == null) {
+                Text(
+                    if (castLayout) "The TV shows the game, so this layout is just controls. Drag any control to move it; tap one to resize it."
+                    else "Drag the game screen or any control to move it. Tap one to resize it.",
+                    color = Bd.Muted, fontSize = 12.sp,
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (isScreen) "Game screen" else controlInfo[id]?.label ?: id, color = Bd.Flame, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("Size ${(current.scale * 100).toInt()}%", color = Bd.Muted, fontSize = 12.sp)
+                }
+                Slider(
+                    value = current.scale,
+                    onValueChange = { v -> draft = draft + (id to current.copy(scale = v)) },
+                    valueRange = if (isScreen) 0.4f..1f else 0.6f..1.8f,
+                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Bd.Flame, inactiveTrackColor = Bd.Glass),
+                )
+                if (!isScreen) {
+                    EditorChip(if (current.hidden) "Show this control" else "Hide this control") {
+                        draft = draft + (id to current.copy(hidden = !current.hidden))
+                    }
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                EditorChip("Save for this game", primary = true) {
+                    layouts.saveForGame(game, portrait, draft, castLayout)
+                    padLayout = draft
+                    editing = false
+                    toast("Layout saved for ${game.title}")
+                }
+                EditorChip("Save for all ${game.system.shortName} games") {
+                    layouts.saveForSystem(game, portrait, draft, castLayout)
+                    padLayout = draft
+                    editing = false
+                    toast("Layout saved for every ${game.system.shortName} game")
+                }
+                EditorChip("Skin: ${skinChoice.label}") {
+                    val next = SkinChoice.entries[(skinChoice.ordinal + 1) % SkinChoice.entries.size]
+                    skinChoice = next
+                    SettingsStore.get(this@GameActivity).update { it.copy(padSkin = next) }
+                }
+                EditorChip("Reset") { draft = emptyMap(); selectedControl = null }
+                EditorChip("Cancel") { editing = false }
+            }
+        }
+    }
+
+    @Composable
+    private fun EditorChip(label: String, primary: Boolean = false, onClick: () -> Unit) {
+        Text(
+            label,
+            color = if (primary) Bd.Ember else Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable(onClick = onClick)
+                .background(if (primary) Color.White else Color.White.copy(alpha = 0.14f))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+        )
+    }
+
+
     private class MenuEntry(
         val label: String,
         val icon: androidx.compose.ui.graphics.vector.ImageVector,

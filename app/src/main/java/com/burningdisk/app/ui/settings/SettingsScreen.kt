@@ -172,7 +172,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                         )
                     }
                 }
-                }
 
                 Section("Audio") {
                     Toggle("Game sound", "Turn off to play silently. You can also add a sound button to any game's controls.", !s.muteAudio) { v ->
