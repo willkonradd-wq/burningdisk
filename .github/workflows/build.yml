@@ -213,6 +213,10 @@ jobs:
           gh release create "$PLAY_TAG" "$STORE_APK" "$STORE_AAB" --draft --target "$TARGET" \
             --title "Google Play edition #${{ github.run_number }} (private)" \
             --notes "Private draft. $STORE_AAB is what you upload to Play Console. Do not publish this release."
+          # Clean-up: remove any Play edition files left on PUBLIC releases from older builds.
+          gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate \
+            --jq '.[] | select(.draft == false) | .assets[] | select(.name | startswith("BurningDisk-Store-")) | .id' |
+            while read -r ID; do gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$ID" && echo "removed public asset $ID"; done
           # A fixed link that always points at the newest build.
           cp "$APK" BurningDisk.apk
           gh release delete latest-build -y --cleanup-tag || true
