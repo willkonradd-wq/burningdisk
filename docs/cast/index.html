@@ -151,10 +151,13 @@ function isMarker() {
 function checkFrame(now, meta) {
   if (!lagOn) return;
   try {
+    const t0 = performance.now();
     const hit = isMarker();
+    // Reading pixels is slow on TVs; don't count that against the stream.
+    const probeMs = performance.now() - t0;
     if (hit && !inMarker && lagDc && lagDc.readyState === 'open') {
-      const untilShown = meta && meta.expectedDisplayTime ? Math.max(0, meta.expectedDisplayTime - performance.now()) : 0;
-      lagDc.send('seen,' + untilShown.toFixed(1));
+      const untilShown = meta && meta.expectedDisplayTime ? Math.max(0, meta.expectedDisplayTime - t0) : 0;
+      lagDc.send('seen,' + (untilShown - probeMs).toFixed(1));
     }
     inMarker = hit;
   } catch (e) { console.warn('lag probe', e); }
