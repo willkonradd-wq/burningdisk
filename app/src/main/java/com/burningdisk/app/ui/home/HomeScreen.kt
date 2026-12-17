@@ -1,9 +1,10 @@
 package com.burningdisk.app.ui.home
 
+import com.burningdisk.app.ui.components.AddGamesArt
+import com.burningdisk.app.ui.components.TileMenu
+import com.burningdisk.app.ui.components.TileMenuEntry
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.filled.Menu
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -175,6 +176,7 @@ fun HomeScreen(
     LaunchedEffect(focused) { listState.animateScrollToItem(maxOf(0, focused - 1)) }
 
     val keyFocus = remember { FocusRequester() }
+    var homeMenu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
 
     val settings by remember { SettingsStore.get(context) }.state.collectAsState()
@@ -223,7 +225,7 @@ fun HomeScreen(
             PortraitHome(
                 games = games,
                 pager = pager,
-                topBar = { TopBar(onDiscover, onPatch, onBaseRoms, onSettings, onSaves, showClock = settings.showClock) },
+                topBar = { TopBar({ homeMenu = true }, showClock = settings.showClock) },
                 onPlay = play,
                 onOptions = { optionsFor = it },
                 onImport = { importGames() },
@@ -237,7 +239,7 @@ fun HomeScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 28.dp, vertical = 14.dp),
         ) {
-            TopBar(onDiscover, onPatch, onBaseRoms, onSettings, onSaves, showClock = settings.showClock)
+            TopBar({ homeMenu = true }, showClock = settings.showClock)
             Spacer(Modifier.height(18.dp))
 
             // ------------------------------------------------ the tile row
@@ -255,14 +257,7 @@ fun HomeScreen(
                         title = "Add games",
                         subtitle = "Import ROMs",
                     ) { size ->
-                        Box(
-                            Modifier.size(size).clip(RoundedCornerShape(6.dp))
-                                .background(Bd.Glass)
-                                .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(6.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(size / 2.5f))
-                        }
+                        AddGamesArt(Modifier.size(size))
                     }
                 }
                 itemsIndexed(games, key = { _, g -> g.id }) { i, game ->
@@ -322,6 +317,19 @@ fun HomeScreen(
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+
+        // The home menu: same tile grid as the in-game pause menu.
+        if (homeMenu) {
+            val entries = buildList {
+                add(TileMenuEntry("Add games", Icons.Filled.Add) { homeMenu = false; importGames() })
+                add(TileMenuEntry("Patch a game", Icons.Filled.AutoFixHigh) { homeMenu = false; onPatch() })
+                add(TileMenuEntry("Saves", Icons.Filled.Save) { homeMenu = false; onSaves() })
+                add(TileMenuEntry("Base ROMs", Icons.Filled.Inventory2) { homeMenu = false; onBaseRoms() })
+                if (!storeEdition) add(TileMenuEntry("Discover", Icons.Filled.Explore) { homeMenu = false; onDiscover() })
+                add(TileMenuEntry("Settings", Icons.Filled.Settings) { homeMenu = false; onSettings() })
+            }
+            TileMenu("BurningDisk", "${games.size} game${if (games.size == 1) "" else "s"}", entries) { homeMenu = false }
+        }
     }
 
     optionsFor?.let { picked ->
@@ -350,42 +358,15 @@ fun HomeScreen(
 }
 
 @Composable
-private fun TopBar(
-    onDiscover: () -> Unit,
-    onPatch: () -> Unit,
-    onBaseRoms: () -> Unit,
-    onSettings: () -> Unit,
-    onSaves: () -> Unit,
-    showClock: Boolean,
-) {
+private fun TopBar(onMenu: () -> Unit, showClock: Boolean) {
     var now by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalTime.now(); delay(15_000) } }
-    var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         // Everything besides the games lives behind the menu button.
-        Box {
-            Icon(
-                Icons.Filled.Menu, "Menu", tint = Color.White,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Bd.Glass).clickable { menuOpen = true }.padding(8.dp).size(22.dp),
-            )
-            DropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                modifier = Modifier.background(Bd.Night),
-            ) {
-                @Composable
-                fun item(icon: ImageVector, label: String, onClick: () -> Unit) = DropdownMenuItem(
-                    text = { Text(label, color = Color.White, fontSize = 15.sp) },
-                    leadingIcon = { Icon(icon, null, tint = Bd.Flame) },
-                    onClick = { menuOpen = false; onClick() },
-                )
-                item(Icons.Filled.AutoFixHigh, "Patch a game", onPatch)
-                item(Icons.Filled.Save, "Saves", onSaves)
-                item(Icons.Filled.Inventory2, "Base ROMs", onBaseRoms)
-                if (!storeEdition) item(Icons.Filled.Explore, "Discover hacks", onDiscover)
-                item(Icons.Filled.Settings, "Settings", onSettings)
-            }
-        }
+        Icon(
+            Icons.Filled.Menu, "Menu", tint = Color.White,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Bd.Glass).clickable(onClick = onMenu).padding(8.dp).size(22.dp),
+        )
         Spacer(Modifier.width(10.dp))
         Image(
             painterResource(com.burningdisk.app.R.drawable.bd_logo), null,

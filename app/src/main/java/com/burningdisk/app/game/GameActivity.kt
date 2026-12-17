@@ -1,5 +1,7 @@
 package com.burningdisk.app.game
 
+import com.burningdisk.app.ui.components.TileMenu
+import com.burningdisk.app.ui.components.TileMenuEntry
 import android.content.res.Configuration
 import android.opengl.GLSurfaceView
 import android.os.Bundle
@@ -529,56 +531,34 @@ class GameActivity : ComponentActivity() {
         val casting = caster?.status?.collectAsState()?.value?.phase.let { it == CastPhase.STREAMING || it == CastPhase.CONNECTING }
         val joined = hub?.players?.collectAsState()?.value?.size ?: 0
         val entries = listOf(
-            MenuEntry("Resume", Icons.Filled.PlayArrow) { menuOpen = false },
-            MenuEntry("Save state", Icons.Filled.Save) { saveState(); menuOpen = false },
-            MenuEntry("Load state", Icons.Filled.Restore) { loadState(); menuOpen = false },
-            MenuEntry("Speed ${gameSpeed}×", Icons.Filled.FastForward) { setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1) },
-            MenuEntry(if (gameMuted) "Sound off" else "Sound on", if (gameMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp) { setMuted(!gameMuted) },
-            MenuEntry(filter.label, Icons.Filled.Tune) {
+            TileMenuEntry("Resume", Icons.Filled.PlayArrow) { menuOpen = false },
+            TileMenuEntry("Save state", Icons.Filled.Save) { saveState(); menuOpen = false },
+            TileMenuEntry("Load state", Icons.Filled.Restore) { loadState(); menuOpen = false },
+            TileMenuEntry("Speed ${gameSpeed}×", Icons.Filled.FastForward) { setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1) },
+            TileMenuEntry(if (gameMuted) "Sound off" else "Sound on", if (gameMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp) { setMuted(!gameMuted) },
+            TileMenuEntry(filter.label, Icons.Filled.Tune) {
                 filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
                 retroView.shader = shaderFor(filter)
             },
-            MenuEntry(if (casting) "TV connected" else "Cast to TV", if (casting) Icons.Filled.CastConnected else Icons.Filled.Cast, highlight = casting) {
+            TileMenuEntry(if (casting) "TV connected" else "Cast to TV", if (casting) Icons.Filled.CastConnected else Icons.Filled.Cast, highlight = casting) {
                 menuOpen = false; castPicker = true
             },
-            MenuEntry(if (joined > 0) "Players (${joined + 1})" else "Players", Icons.Filled.Groups, highlight = joined > 0) {
+            TileMenuEntry(if (joined > 0) "Players (${joined + 1})" else "Players", Icons.Filled.Groups, highlight = joined > 0) {
                 if (hub == null) hub = PlayerHub(this@GameActivity, game.system.pad, game.title, remoteInput)
                 menuOpen = false
                 playersOpen = true
             },
-            MenuEntry("Edit layout", Icons.Filled.Edit) {
+            TileMenuEntry("Edit layout", Icons.Filled.Edit) {
                 draft = padLayout
                 selectedControl = null
                 menuOpen = false
                 editing = true
             },
-            MenuEntry(if (showPad) "Hide controls" else "Show controls", if (showPad) Icons.Filled.VisibilityOff else Icons.Filled.Visibility) { showPad = !showPad },
-            MenuEntry("Reset game", Icons.Filled.RestartAlt) { retroView.reset(); menuOpen = false },
-            MenuEntry("Quit", Icons.Filled.ExitToApp, danger = true) { finish() },
+            TileMenuEntry(if (showPad) "Hide controls" else "Show controls", if (showPad) Icons.Filled.VisibilityOff else Icons.Filled.Visibility) { showPad = !showPad },
+            TileMenuEntry("Reset game", Icons.Filled.RestartAlt) { retroView.reset(); menuOpen = false },
+            TileMenuEntry("Quit", Icons.Filled.ExitToApp, danger = true) { finish() },
         )
-        BoxWithConstraints(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { menuOpen = false },
-            contentAlignment = Alignment.Center,
-        ) {
-            // A grid of tiles: everything visible at once, no scrolling (4 across sideways, 3 upright).
-            val cols = if (maxWidth > maxHeight) 4 else 3
-            val tile = minOf((maxWidth * 0.9f - 8.dp * (cols - 1)) / cols, 130.dp)
-            Column(
-                Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Bd.Night)
-                    .clickable(interactionSource = null, indication = null) {}
-                    .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(game.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.width(tile * cols + 8.dp * (cols - 1)))
-                Text("Paused · ${game.system.fullName}", color = Bd.Muted, fontSize = 12.sp)
-                entries.chunked(cols).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { MenuTile(it, tile) } }
-                }
-            }
-        }
+        TileMenu(game.title, "Paused · ${game.system.fullName}", entries) { menuOpen = false }
     }
 
     @Composable
@@ -688,36 +668,6 @@ class GameActivity : ComponentActivity() {
     }
 
 
-    private class MenuEntry(
-        val label: String,
-        val icon: androidx.compose.ui.graphics.vector.ImageVector,
-        val danger: Boolean = false,
-        val highlight: Boolean = false,
-        val onClick: () -> Unit,
-    )
-
-    @Composable
-    private fun MenuTile(e: MenuEntry, size: androidx.compose.ui.unit.Dp) {
-        Column(
-            Modifier
-                .width(size)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (e.highlight) Bd.Flame.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
-                .clickable(onClick = e.onClick)
-                .padding(vertical = 12.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(e.icon, null, tint = if (e.danger) Bd.Flame else Color.White, modifier = Modifier.size(24.dp))
-            Text(
-                e.label,
-                color = if (e.danger) Bd.Flame else Color.White,
-                fontSize = 12.sp,
-                maxLines = 1,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-        }
-    }
 
     // ------------------------------------------------------------ saving
 
