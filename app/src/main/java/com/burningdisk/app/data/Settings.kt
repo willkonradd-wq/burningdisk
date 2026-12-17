@@ -96,7 +96,8 @@ data class AppSettings(
     val castAppId: String = "",
     val castShowStats: Boolean = true,
     val castQuality: CastQuality = CastQuality.FAST,
-    val castCodec: CastCodec = CastCodec.H264,
+    // VP8 measured faster than H.264 on every TV tried (no hardware frame buffering).
+    val castCodec: CastCodec = CastCodec.VP8,
     /** How the phone is held while it's only a controller for the TV. */
     val castOrientation: OrientationMode = OrientationMode.LANDSCAPE,
 )

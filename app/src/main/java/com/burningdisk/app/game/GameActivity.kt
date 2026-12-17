@@ -149,7 +149,7 @@ class GameActivity : ComponentActivity() {
     /** True while the TV controller layouts are in use. */
     private var castLayout by mutableStateOf(false)
     private var castQuality by mutableStateOf(com.burningdisk.app.data.CastQuality.FAST)
-    private var castCodec by mutableStateOf(com.burningdisk.app.data.CastCodec.H264)
+    private var castCodec by mutableStateOf(com.burningdisk.app.data.CastCodec.VP8)
 
     // Touch-control layout: the one in use, and a working copy while editing.
     private lateinit var layouts: ControlLayouts

@@ -7,7 +7,6 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.SurfaceView
 import androidx.mediarouter.media.MediaRouteSelector
@@ -109,7 +108,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     @Volatile private var maxW = 640
     @Volatile private var maxH = 480
     private var maxBitrate = 4_000_000
-    private var codec = "H264"
+    private var codec = "VP8"
     private var factoryCodec: String? = null
 
     // Lag meter: paint a marker into one frame, time until the TV reports seeing it.
@@ -361,7 +360,13 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     private fun startPeer() {
         closePeer()
         if (!webrtcReady) {
-            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
+            PeerConnectionFactory.initialize(
+                PeerConnectionFactory.InitializationOptions.builder(context)
+                    // Tell the TV's browser to show each frame as soon as it's decoded
+                    // (the same "playout delay 0" hint cloud gaming uses) instead of buffering.
+                    .setFieldTrials("WebRTC-ForcePlayoutDelay/min_ms:0,max_ms:0/")
+                    .createInitializationOptions(),
+            )
             webrtcReady = true
         }
         val eglBase = this.egl ?: EglBase.create().also { this.egl = it }
@@ -448,7 +453,6 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
                 PeerConnection.PeerConnectionState.CONNECTED -> {
                     streaming = true
                     setPhase(CastPhase.STREAMING, null)
-                    startPacedCapture()
                 }
                 PeerConnection.PeerConnectionState.FAILED -> fail(
                     "The phone can't reach the TV directly. Both must be on the same Wi-Fi, " +
@@ -549,33 +553,16 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
         this.view = view
     }
 
-    // Frames are grabbed on our own thread, in step with the display, rather than
-    // after a hop through the app's busy screen thread: less delay and an even
-    // rhythm, which lets the TV keep a smaller buffer.
-    private var choreographer: Choreographer? = null
-    private var lastCaptureNs = 0L
-    private val vsync = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            if (!streaming) return
-            // At 90/120 Hz screens, still send at most ~60 frames a second.
-            if (frameTimeNanos - lastCaptureNs >= 15_500_000L) {
-                lastCaptureNs = frameTimeNanos
-                capture()
-            }
-            choreographer?.postFrameCallback(this)
-        }
+    /**
+     * Called the moment the emulator finishes a frame: grab exactly that frame,
+     * on our own thread, ahead of anything else queued there. (Grabbing on a
+     * display tick instead could pick up the previous frame, a hidden extra
+     * frame of delay.) No frames while paused, so nothing is re-sent.
+     */
+    override fun onFrame() {
+        if (!streaming) return
+        captureHandler.postAtFrontOfQueue { capture() }
     }
-
-    private fun startPacedCapture() {
-        captureHandler.post {
-            val c = choreographer ?: Choreographer.getInstance().also { choreographer = it }
-            c.removeFrameCallback(vsync)
-            c.postFrameCallback(vsync)
-        }
-    }
-
-    /** Frames now come from [startPacedCapture]; this stays for the interface. */
-    override fun onFrame() {}
 
     private fun capture() {
         val v = view ?: return
@@ -616,13 +603,36 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
             markerSentNs = startedNs
         }
         buf.rewind()
-        val i420 = JavaI420Buffer.allocate(w, h)
+        val i420 = obtainI420(w, h)
         YuvHelper.ABGRToI420(buf, w * 4, i420.dataY, i420.strideY, i420.dataU, i420.strideU, i420.dataV, i420.strideV, w, h)
         val frame = VideoFrame(i420, 0, startedNs)
         src.capturerObserver.onFrameCaptured(frame)
         frame.release()
         val ms = (SystemClock.elapsedRealtimeNanos() - startedNs) / 1e6
         captureMsAvg = if (captureMsAvg == 0.0) ms else captureMsAvg * 0.95 + ms * 0.05
+    }
+
+    // Reused frame buffers: a fresh one every frame (60 a second) makes the
+    // garbage collector pause now and then, which shows up as stutter.
+    private val i420Pool = java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer>()
+
+    private fun obtainI420(w: Int, h: Int): JavaI420Buffer {
+        val uvW = (w + 1) / 2
+        val uvH = (h + 1) / 2
+        val ySize = w * h
+        val uvSize = uvW * uvH
+        val total = ySize + 2 * uvSize
+        var buf = i420Pool.poll()
+        while (buf != null && buf.capacity() != total) buf = i420Pool.poll()  // size changed: drop old ones
+        val b = buf ?: ByteBuffer.allocateDirect(total)
+        fun part(from: Int, len: Int): ByteBuffer {
+            val d = b.duplicate()
+            d.position(from).limit(from + len)
+            return d.slice()
+        }
+        return JavaI420Buffer.wrap(w, h, part(0, ySize), w, part(ySize, uvSize), uvW, part(ySize + uvSize, uvSize), uvW) {
+            if (i420Pool.size < 6) i420Pool.offer(b)
+        }
     }
 
     // ------------------------------------------------------------ lag meter
@@ -697,7 +707,6 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     override fun release() {
         stopBrowserScreen()
         stopDiscovery()
-        captureHandler.post { choreographer?.removeFrameCallback(vsync) }
         castContext?.sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
         disconnect()
         runCatching { factory?.dispose() }
