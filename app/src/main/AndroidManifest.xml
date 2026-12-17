@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Only used to download box art from thumbnails.libretro.com. -->
+    <!-- Local network only in the Play edition: casting to a TV, friends' phones as
+         controllers, and the TV-browser screen. The friends edition also uses it
+         to download box art from thumbnails.libretro.com. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- The Cast library can show a media-playback notification; we only use a
+         custom message channel, never its media player, so drop the foreground
+         service it would need (and the Play Console declaration that comes with it). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:node="remove" />
 
     <application
         android:allowBackup="true"
@@ -15,6 +25,14 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.BurningDisk">
+
+        <service
+            android:name="com.google.android.gms.cast.framework.media.MediaNotificationService"
+            tools:node="remove" />
+
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.burningdisk.app.cast.CastOptionsProvider" />
 
         <activity
             android:name=".MainActivity"

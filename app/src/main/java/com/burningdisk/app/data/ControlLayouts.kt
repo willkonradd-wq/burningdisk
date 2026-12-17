@@ -24,7 +24,8 @@ typealias PadLayout = Map<String, Placement>
 /**
  * Custom touch-control layouts. Each is saved for one orientation, either for
  * a single game or as the default for every game on a console. A game's own
- * layout wins over its console's.
+ * layout wins over its console's. Casting to a TV has its own separate set
+ * ([cast] = true), since the phone is then only a controller.
  */
 class ControlLayouts private constructor(context: Context) {
     private val file = File(context.filesDir, "controls.json")
@@ -38,26 +39,27 @@ class ControlLayouts private constructor(context: Context) {
 
     private fun persist() = file.writeText(json.encodeToString(serializer, all))
 
-    private fun orient(portrait: Boolean) = if (portrait) "portrait" else "landscape"
-    private fun gameKey(id: String, portrait: Boolean) = "game:$id:${orient(portrait)}"
-    private fun systemKey(system: GameSystem, portrait: Boolean) = "system:${system.name}:${orient(portrait)}"
+    private fun orient(portrait: Boolean, cast: Boolean) =
+        (if (cast) "cast-" else "") + (if (portrait) "portrait" else "landscape")
+    private fun gameKey(id: String, portrait: Boolean, cast: Boolean) = "game:$id:${orient(portrait, cast)}"
+    private fun systemKey(system: GameSystem, portrait: Boolean, cast: Boolean) = "system:${system.name}:${orient(portrait, cast)}"
 
     /** The layout to use: this game's, else this console's, else empty (built-in defaults). */
-    fun resolve(game: Game, portrait: Boolean): PadLayout =
-        all[gameKey(game.id, portrait)] ?: all[systemKey(game.system, portrait)] ?: emptyMap()
+    fun resolve(game: Game, portrait: Boolean, cast: Boolean = false): PadLayout =
+        all[gameKey(game.id, portrait, cast)] ?: all[systemKey(game.system, portrait, cast)] ?: emptyMap()
 
-    fun hasGameLayout(game: Game, portrait: Boolean) = all.containsKey(gameKey(game.id, portrait))
+    fun hasGameLayout(game: Game, portrait: Boolean, cast: Boolean = false) = all.containsKey(gameKey(game.id, portrait, cast))
 
     @Synchronized
-    fun saveForGame(game: Game, portrait: Boolean, layout: PadLayout) {
-        all = all + (gameKey(game.id, portrait) to layout)
+    fun saveForGame(game: Game, portrait: Boolean, layout: PadLayout, cast: Boolean = false) {
+        all = all + (gameKey(game.id, portrait, cast) to layout)
         persist()
     }
 
     /** Saves as the console default, and drops this game's own copy so the new default shows. */
     @Synchronized
-    fun saveForSystem(game: Game, portrait: Boolean, layout: PadLayout) {
-        all = all - gameKey(game.id, portrait) + (systemKey(game.system, portrait) to layout)
+    fun saveForSystem(game: Game, portrait: Boolean, layout: PadLayout, cast: Boolean = false) {
+        all = all - gameKey(game.id, portrait, cast) + (systemKey(game.system, portrait, cast) to layout)
         persist()
     }
 

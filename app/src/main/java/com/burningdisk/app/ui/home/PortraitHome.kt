@@ -1,5 +1,6 @@
 package com.burningdisk.app.ui.home
 
+import com.burningdisk.app.ui.components.AddGamesArt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -184,7 +185,7 @@ private fun AddCard(modifier: Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(64.dp))
+            AddGamesArt(Modifier.size(190.dp))
             Text("Add games", color = Color.White, fontSize = 18.sp)
             Text("Import your ROMs", color = Bd.Muted, fontSize = 12.sp)
         }

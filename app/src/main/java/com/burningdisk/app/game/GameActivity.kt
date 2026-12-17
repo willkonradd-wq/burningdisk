@@ -1,5 +1,7 @@
 package com.burningdisk.app.game
 
+import com.burningdisk.app.ui.components.TileMenu
+import com.burningdisk.app.ui.components.TileMenuEntry
 import android.content.res.Configuration
 import android.opengl.GLSurfaceView
 import android.os.Bundle
@@ -43,6 +45,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -54,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +92,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.burningdisk.app.cast.CastPhase
+import com.burningdisk.app.players.JoinRequests
+import com.burningdisk.app.players.PlayerHub
+import com.burningdisk.app.players.PlayerInput
+import com.burningdisk.app.players.PlayersPanel
+import com.burningdisk.app.cast.TvCaster
+import com.burningdisk.app.cast.createTvCaster
 import com.burningdisk.app.data.AppSettings
+import com.burningdisk.app.data.storeEdition
 import com.burningdisk.app.data.ControlLayouts
 import com.burningdisk.app.data.PadLayout
 import com.burningdisk.app.data.Game
@@ -120,6 +146,27 @@ class GameActivity : ComponentActivity() {
     private var gameMuted by mutableStateOf(false)
     private var skinChoice by mutableStateOf(SkinChoice.AUTO)
     private var filter by mutableStateOf(ScreenFilter.AUTO)
+
+    // TV casting (friends edition): null until the receiver ID is set in Settings.
+    private var caster: TvCaster? = null
+    private var castPicker by mutableStateOf(false)
+
+    // Friends' phones as controllers (friends edition for now). Created on first use.
+    private var hub by mutableStateOf<PlayerHub?>(null)
+    private var playersOpen by mutableStateOf(false)
+    private val remoteInput = object : PlayerInput {
+        override fun key(port: Int, keyCode: Int, pressed: Boolean) {
+            if (::retroView.isInitialized) retroView.sendKeyEvent(if (pressed) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, keyCode, port)
+        }
+
+        override fun motion(port: Int, source: Int, x: Float, y: Float) {
+            if (::retroView.isInitialized) retroView.sendMotionEvent(source, x, y, port)
+        }
+    }
+    /** True while the TV controller layouts are in use. */
+    private var castLayout by mutableStateOf(false)
+    private var castQuality by mutableStateOf(com.burningdisk.app.data.CastQuality.FAST)
+    private var castCodec by mutableStateOf(com.burningdisk.app.data.CastCodec.VP8)
 
     // Touch-control layout: the one in use, and a working copy while editing.
     private lateinit var layouts: ControlLayouts
@@ -241,6 +288,13 @@ class GameActivity : ComponentActivity() {
             audioEnabled = !gameMuted
         }
         lifecycle.addObserver(retroView)
+        caster = createTvCaster(this, settings.castAppId)?.also {
+            it.attach(retroView)
+            it.setTvStats(settings.castShowStats)
+            castQuality = settings.castQuality
+            castCodec = settings.castCodec
+            applyCastVideo(restart = false)
+        }
         // Added after the view, so on pause this runs first, while the emulator
         // is still running and can hand over its save data.
         lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -269,9 +323,12 @@ class GameActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             retroView.getGLRetroEvents().collect {
-                if (it is GLRetroView.GLRetroEvents.FrameRendered && !ready) {
-                    ready = true
-                    maybeResume()
+                if (it is GLRetroView.GLRetroEvents.FrameRendered) {
+                    caster?.onFrame()
+                    if (!ready) {
+                        ready = true
+                        maybeResume()
+                    }
                 }
             }
         }
@@ -300,6 +357,20 @@ class GameActivity : ComponentActivity() {
 
         val skin = skinChoice.resolve(game.system)
         val layout = if (editing) draft else padLayout
+
+        // While a TV shows the game, the phone becomes just the controller:
+        // held upright, controls across the whole screen, no picture.
+        val castPhase = caster?.status?.collectAsState()?.value?.phase
+        val casting = castPhase == CastPhase.STREAMING || castPhase == CastPhase.CONNECTING
+        LaunchedEffect(casting) {
+            val orientation = if (casting) SettingsStore.get(this@GameActivity).state.value.castOrientation else settings.gameOrientation
+            orientation.apply(this@GameActivity)
+            if (castLayout != casting) {
+                castLayout = casting
+                reloadLayout(isPortrait())
+            }
+        }
+
         BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(skin.backdrop))) {
             // Portrait: game on top, controls in the space below. The user can
             // shrink and move the picture (handy for one-handed play).
@@ -310,12 +381,40 @@ class GameActivity : ComponentActivity() {
             val boxH = gameHeight * screen.scale
             val fitW = if (boxW / boxH > aspect) boxH * aspect else boxW
             val fitH = if (boxW / boxH > aspect) boxH else boxW / aspect
-            val screenModifier = Modifier
-                .align(BiasAlignment(screen.x * 2 - 1, screen.y * 2 - 1))
-                .size(fitW, fitH)
+            val screenModifier = if (casting) {
+                // Exactly the size sent to the TV, whatever the one-hand layout
+                // says: the phone draws and copies no extra pixels. It's hidden
+                // under the controller backdrop.
+                val density = LocalDensity.current
+                val maxPxW = castQuality.maxWidth.toFloat()
+                val maxPxH = castQuality.maxHeight.toFloat()
+                val pxW = kotlin.math.min(maxPxW, maxPxH * aspect)
+                with(density) { Modifier.align(Alignment.Center).size(pxW.toDp(), (pxW / aspect).toDp()) }
+            } else {
+                Modifier
+                    .align(BiasAlignment(screen.x * 2 - 1, screen.y * 2 - 1))
+                    .size(fitW, fitH)
+            }
             AndroidView(factory = { retroView }, modifier = screenModifier)
 
-            if (editing) {
+            if (casting) {
+                // The emulator keeps drawing (the TV needs its frames); this covers it on the phone.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .background(Brush.verticalGradient(skin.backdrop)),
+                ) {
+                    Text(
+                        "Playing on the TV",
+                        color = Color.White.copy(alpha = 0.35f),
+                        fontSize = 13.sp,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 22.dp),
+                    )
+                }
+            }
+
+            if (editing && !casting) {
                 val density = LocalDensity.current
                 val freeW = with(density) { (maxWidth - fitW).toPx() }.coerceAtLeast(1f)
                 val freeH = with(density) { (maxHeight - fitH).toPx() }.coerceAtLeast(1f)
@@ -354,7 +453,9 @@ class GameActivity : ComponentActivity() {
             }
 
             if ((showPad && !menuOpen) || editing) {
-                val padModifier = if (portrait) {
+                val padModifier = if (casting) {
+                    Modifier.fillMaxSize()
+                } else if (portrait) {
                     Modifier.fillMaxWidth().height(maxHeight - gameHeight).align(Alignment.BottomCenter)
                 } else {
                     Modifier.fillMaxSize()
@@ -393,7 +494,11 @@ class GameActivity : ComponentActivity() {
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White.copy(alpha = 0.85f)) }
 
+                caster?.let { CastBadge(it, Modifier.align(Alignment.TopStart).padding(10.dp)) }
                 if (menuOpen) PauseMenu()
+                if (castPicker) CastPicker()
+                if (playersOpen) hub?.let { PlayersPanel(it) { playersOpen = false } }
+                hub?.let { JoinRequests(it) }  // last: shows over everything
             }
         }
     }
@@ -401,12 +506,16 @@ class GameActivity : ComponentActivity() {
     private fun onOrientationChanged(portrait: Boolean) {
         if (!::retroView.isInitialized || lastPortrait == portrait) return
         lastPortrait = portrait
-        padLayout = layouts.resolve(game, portrait)
-        if (editing) draft = padLayout
+        reloadLayout(portrait)
         retroView.viewportAlignment = if (portrait) ViewportAlignment.TOP else ViewportAlignment.CENTER
         if (game.system == GameSystem.NDS) {
             retroView.updateVariables(*game.system.coreOptions(settings.snesCore, portrait).map { Variable(it.key, it.value) }.toTypedArray())
         }
+    }
+
+    private fun reloadLayout(portrait: Boolean) {
+        padLayout = layouts.resolve(game, portrait, castLayout)
+        if (editing) draft = padLayout
     }
 
     private fun shaderFor(f: ScreenFilter): ShaderConfig = when (f) {
@@ -419,43 +528,61 @@ class GameActivity : ComponentActivity() {
 
     @Composable
     private fun PauseMenu() {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable { menuOpen = false },
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                Modifier
-                    .width(300.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Bd.Night)
-                    .clickable(interactionSource = null, indication = null) {}
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(game.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text("Paused · ${game.system.fullName}", color = Bd.Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(6.dp))
-                MenuItem("Resume") { menuOpen = false }
-                MenuItem("Save state") { saveState(); menuOpen = false }
-                MenuItem("Load state") { loadState(); menuOpen = false }
-                MenuItem("Speed: ${gameSpeed}×") { setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1) }
-                MenuItem(if (gameMuted) "Sound: off" else "Sound: on") { setMuted(!gameMuted) }
-                MenuItem("Screen filter: ${filter.label}") {
-                    filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
-                    retroView.shader = shaderFor(filter)
-                }
-                MenuItem("Edit control layout") {
-                    draft = padLayout
-                    selectedControl = null
-                    menuOpen = false
-                    editing = true
-                }
-                MenuItem(if (showPad) "Hide touch controls" else "Show touch controls") { showPad = !showPad }
-                MenuItem("Reset game") { retroView.reset(); menuOpen = false }
-                MenuItem("Quit to home", danger = true) { finish() }
-            }
-        }
+        val casting = caster?.status?.collectAsState()?.value?.phase.let { it == CastPhase.STREAMING || it == CastPhase.CONNECTING }
+        val joined = hub?.players?.collectAsState()?.value?.size ?: 0
+        val entries = listOf(
+            TileMenuEntry("Resume", Icons.Filled.PlayArrow) { menuOpen = false },
+            TileMenuEntry("Save state", Icons.Filled.Save) { saveState(); menuOpen = false },
+            TileMenuEntry("Load state", Icons.Filled.Restore) { loadState(); menuOpen = false },
+            TileMenuEntry("Speed ${gameSpeed}×", Icons.Filled.FastForward) { setSpeed(if (gameSpeed >= 3) 1 else gameSpeed + 1) },
+            TileMenuEntry(if (gameMuted) "Sound off" else "Sound on", if (gameMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp) { setMuted(!gameMuted) },
+            TileMenuEntry(filter.label, Icons.Filled.Tune) {
+                filter = ScreenFilter.entries[(filter.ordinal + 1) % ScreenFilter.entries.size]
+                retroView.shader = shaderFor(filter)
+            },
+            TileMenuEntry(if (casting) "TV connected" else "Cast to TV", if (casting) Icons.Filled.CastConnected else Icons.Filled.Cast, highlight = casting) {
+                menuOpen = false; castPicker = true
+            },
+            TileMenuEntry(if (joined > 0) "Players (${joined + 1})" else "Players", Icons.Filled.Groups, highlight = joined > 0) {
+                if (hub == null) hub = PlayerHub(this@GameActivity, game.system.pad, game.title, remoteInput)
+                menuOpen = false
+                playersOpen = true
+            },
+            TileMenuEntry("Edit layout", Icons.Filled.Edit) {
+                draft = padLayout
+                selectedControl = null
+                menuOpen = false
+                editing = true
+            },
+            TileMenuEntry(if (showPad) "Hide controls" else "Show controls", if (showPad) Icons.Filled.VisibilityOff else Icons.Filled.Visibility) { showPad = !showPad },
+            TileMenuEntry("Reset game", Icons.Filled.RestartAlt) { retroView.reset(); menuOpen = false },
+            TileMenuEntry("Quit", Icons.Filled.ExitToApp, danger = true) { finish() },
+        )
+        TileMenu(game.title, "Paused · ${game.system.fullName}", entries) { menuOpen = false }
+    }
+
+    @Composable
+    private fun CastPicker() = CastPickerDialog(
+        caster,
+        castQuality,
+        castCodec,
+        onQuality = { q ->
+            castQuality = q
+            SettingsStore.get(this).update { it.copy(castQuality = q) }
+            applyCastVideo(restart = true)
+        },
+        onCodec = { c ->
+            castCodec = c
+            SettingsStore.get(this).update { it.copy(castCodec = c) }
+            applyCastVideo(restart = true)
+        },
+        onClose = { castPicker = false },
+    )
+
+    private fun applyCastVideo(restart: Boolean) {
+        val c = caster ?: return
+        c.configure(castQuality.maxWidth, castQuality.maxHeight, castQuality.bitrate, castCodec.sdpName)
+        if (restart) c.restartVideo()
     }
 
     /** Toolbar shown while moving controls around. */
@@ -475,11 +602,15 @@ class GameActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                "Editing ${if (portrait) "portrait" else "landscape"} layout",
+                "Editing ${if (castLayout) "TV controller" else ""} ${if (portrait) "portrait" else "landscape"} layout".replace("  ", " "),
                 color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
             )
             if (id == null || current == null) {
-                Text("Drag the game screen or any control to move it. Tap one to resize it.", color = Bd.Muted, fontSize = 12.sp)
+                Text(
+                    if (castLayout) "The TV shows the game, so this layout is just controls. Drag any control to move it; tap one to resize it."
+                    else "Drag the game screen or any control to move it. Tap one to resize it.",
+                    color = Bd.Muted, fontSize = 12.sp,
+                )
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (isScreen) "Game screen" else controlInfo[id]?.label ?: id, color = Bd.Flame, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -499,13 +630,13 @@ class GameActivity : ComponentActivity() {
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 EditorChip("Save for this game", primary = true) {
-                    layouts.saveForGame(game, portrait, draft)
+                    layouts.saveForGame(game, portrait, draft, castLayout)
                     padLayout = draft
                     editing = false
                     toast("Layout saved for ${game.title}")
                 }
                 EditorChip("Save for all ${game.system.shortName} games") {
-                    layouts.saveForSystem(game, portrait, draft)
+                    layouts.saveForSystem(game, portrait, draft, castLayout)
                     padLayout = draft
                     editing = false
                     toast("Layout saved for every ${game.system.shortName} game")
@@ -536,20 +667,7 @@ class GameActivity : ComponentActivity() {
         )
     }
 
-    @Composable
-    private fun MenuItem(label: String, danger: Boolean = false, onClick: () -> Unit) {
-        Text(
-            label,
-            color = if (danger) Bd.Flame else Color.White,
-            fontSize = 15.sp,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onClick)
-                .background(Color.White.copy(alpha = 0.06f))
-                .padding(horizontal = 14.dp, vertical = 11.dp)
-                .width(268.dp),
-        )
-    }
+
 
     // ------------------------------------------------------------ saving
 
@@ -603,6 +721,9 @@ class GameActivity : ComponentActivity() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(noisyReceiver) }
+        caster?.release()
+        caster = null
+        hub?.stop()
         super.onDestroy()
     }
 

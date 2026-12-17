@@ -1,5 +1,17 @@
 package com.burningdisk.app.ui.settings
 
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.activity.compose.BackHandler
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -91,21 +103,25 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     // The settings page sits on the live background, so changes preview instantly.
     AppBackground {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-                    Text("Settings", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                }
-                Spacer(Modifier.height(8.dp))
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+            // Sideways or on a tablet: categories on the left, the chosen one on the right.
+            // Upright: a grid of categories, each opening its own short page.
+            val wide = maxWidth > 700.dp
+            var current by rememberSaveable { mutableStateOf<String?>(null) }
+            val shown = current ?: if (wide) categories.first().title else null
+            BackHandler(enabled = !wide && current != null) { current = null }
+            val version = remember {
+                runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+            }
 
+            // Only the chosen category's section is drawn.
+            @Composable
+            fun Section(title: String, content: @Composable () -> Unit) {
+                if (title == shown) SectionPanel(title, content)
+            }
+
+            @Composable
+            fun Sections() {
                 Section("Profile") {
                     ProfileEditor(s, store)
                 }
@@ -147,6 +163,30 @@ fun SettingsScreen(onBack: () -> Unit) {
                         "Saves a quick state when you leave a game and picks up from it next time.",
                         s.resumeWhereLeft,
                     ) { v -> set { it.copy(resumeWhereLeft = v) } }
+                }
+
+                Section("TV & friends") {
+                    Hint("Pause menu → Cast to TV shows the game on a TV (Google Cast or the TV's web browser); Players lets friends join with their phones. Both stay on your local Wi-Fi.")
+                    Choice("Controller orientation", OrientationMode.entries, s.castOrientation, { it.label }) { v -> set { it.copy(castOrientation = v) } }
+                    Choice("TV picture", com.burningdisk.app.data.CastQuality.entries, s.castQuality, { it.label }) { v -> set { it.copy(castQuality = v) } }
+                    Choice("Video format", com.burningdisk.app.data.CastCodec.entries, s.castCodec, { it.label }) { v -> set { it.copy(castCodec = v) } }
+                    Toggle("Speed readout on the TV", "Frame rate and delay in the TV's corner.", s.castShowStats) { v ->
+                        set { it.copy(castShowStats = v) }
+                    }
+                    if (!storeEdition) {
+                        var appId by remember { mutableStateOf(s.castAppId) }
+                        androidx.compose.material3.OutlinedTextField(
+                            value = appId,
+                            onValueChange = { v ->
+                                appId = v.uppercase().filter { it.isLetterOrDigit() }.take(8)
+                                store.update { it.copy(castAppId = appId) }
+                            },
+                            label = { Text("Custom Cast receiver ID (optional)") },
+                            placeholder = { Text("Built-in: 07AAF72B") },
+                            singleLine = true,
+                            isError = appId.isNotEmpty() && !Regex("[A-Z0-9]{8}").matches(appId),
+                        )
+                    }
                 }
 
                 Section("Audio") {
@@ -210,15 +250,110 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Toggle("Show clock", null, s.showClock) { v -> set { it.copy(showClock = v) } }
                 }
 
-                Spacer(Modifier.height(4.dp))
-                SmallButton("Reset all settings", null) { store.reset() }
-                Spacer(Modifier.height(12.dp))
-                val version = remember {
-                    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
-                }
-                Text("BurningDisk ${version ?: ""}", color = Bd.Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(30.dp))
             }
+
+            @Composable
+            fun Footer() {
+                Spacer(Modifier.height(8.dp))
+                SmallButton("Reset all settings", null) { store.reset() }
+                Spacer(Modifier.height(8.dp))
+                Text("BurningDisk ${version ?: ""}", color = Bd.Muted, fontSize = 12.sp)
+            }
+
+            @Composable
+            fun Header(title: String, back: () -> Unit) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+                    Text(title, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                }
+            }
+
+            when {
+                wide -> Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Header("Settings", onBack)
+                        categories.forEach { c -> CategoryRow(c, selected = c.title == shown) { current = c.title } }
+                        Footer()
+                    }
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+                        Sections()
+                        Spacer(Modifier.height(24.dp))
+                    }
+                }
+                shown == null -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Header("Settings", onBack)
+                    categories.chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { c -> CategoryTile(c, Modifier.weight(1f)) { current = c.title } }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    Footer()
+                }
+                else -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Header(shown, { current = null })
+                    Spacer(Modifier.height(8.dp))
+                    Sections()
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+}
+
+private class SettingsCategory(val title: String, val summary: String, val icon: ImageVector)
+
+private val categories: List<SettingsCategory> get() = buildList {
+    add(SettingsCategory("Profile", "Name and picture", Icons.Filled.Person))
+    add(SettingsCategory("Display", "Screen and filters", Icons.Filled.Tv))
+    add(SettingsCategory("Gameplay", "Play, saves and speed", Icons.Filled.SportsEsports))
+    add(SettingsCategory("Touch controls", "Skins and layout", Icons.Filled.TouchApp))
+    add(SettingsCategory("TV & friends", "Casting and players", Icons.Filled.Cast))
+    add(SettingsCategory("Audio", "Sound and volume", Icons.Filled.VolumeUp))
+    add(SettingsCategory("Home background", "Theme, motion, clock", Icons.Filled.Wallpaper))
+    if (!storeEdition) add(SettingsCategory("Box art", "Covers from the web", Icons.Filled.Image))
+}
+
+/** A big tile in the upright category grid, styled like the pause menu's tiles. */
+@Composable
+private fun CategoryTile(c: SettingsCategory, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Bd.Panel)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(c.icon, null, tint = Bd.Flame, modifier = Modifier.size(26.dp))
+        Text(c.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(c.summary, color = Bd.Muted, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+/** A row in the sideways category list. */
+@Composable
+private fun CategoryRow(c: SettingsCategory, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Bd.Flame.copy(alpha = 0.25f) else Bd.Panel)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(c.icon, null, tint = if (selected) Color.White else Bd.Flame, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(c.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(c.summary, color = Bd.Muted, fontSize = 11.sp, maxLines = 1)
         }
     }
 }
@@ -226,7 +361,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 // ------------------------------------------------------------------ building blocks
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+private fun SectionPanel(title: String, content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
