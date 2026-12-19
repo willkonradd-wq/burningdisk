@@ -1,6 +1,6 @@
 # BurningDisk privacy policy
 
-_Last updated: 17 December 2026_
+_Last updated: 18 December 2026_
 
 BurningDisk doesn't have accounts, ads, analytics or tracking, and the developer doesn't receive any data about you.
 
@@ -21,6 +21,8 @@ BurningDisk uses your local network (Wi-Fi or your phone's hotspot) for three op
 
 Casting to a Google Cast TV uses Google's Cast SDK. To open the BurningDisk screen on the TV, the TV loads it from GitHub Pages (willkonradd-wq.github.io). Google's Cast SDK collects anonymous information about how the app interacts with Cast devices (for example discovery and session events and basic device information) to monitor and improve the SDK; Google states this data contains no identifiers traceable to a specific user, is encrypted in transit and is kept only for a short time. See https://developers.google.com/cast/docs/android_sender/data_disclosure and Google's privacy policy at https://policies.google.com/privacy.
 
-## Questions
+## Contact
 
-Open an issue at https://github.com/willkonradd-wq/burningdisk/issues.
+For questions about privacy or this policy, email burningdiskemulation@gmail.com.
+
+If you email us (for example to ask for a tester code), we use your email address and message only to reply to you. We don't sell or share them, and we delete them on request.
