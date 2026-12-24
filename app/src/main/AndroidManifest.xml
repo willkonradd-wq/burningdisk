@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Wi-Fi lock: keeps the radio awake (low latency) while streaming or hosting controllers. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The Cast library can show a media-playback notification; we only use a
          custom message channel, never its media player, so drop the foreground
          service it would need (and the Play Console declaration that comes with it). -->

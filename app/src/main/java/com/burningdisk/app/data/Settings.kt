@@ -36,7 +36,8 @@ enum class ScreenFilter(val label: String) {
 
 /** Size of the picture sent to a TV. Smaller pictures reach the screen sooner. */
 enum class CastQuality(val label: String, val maxWidth: Int, val maxHeight: Int, val bitrate: Int) {
-    FAST("Fastest", 640, 480, 4_000_000),
+    /** 0×0 = the console's own resolution: tiny frames, the TV scales them up with sharp pixels. */
+    FAST("Fastest · pixel-perfect", 0, 0, 2_000_000),
     BALANCED("Balanced", 960, 640, 6_000_000),
     SHARP("Sharpest", 1280, 960, 10_000_000),
 }

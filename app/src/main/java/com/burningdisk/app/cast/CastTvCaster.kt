@@ -35,6 +35,7 @@ import org.webrtc.MediaStream
 import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpParameters
 import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
@@ -65,8 +66,6 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     private companion object {
         const val TAG = "TvCast"
         const val NAMESPACE = "urn:x-cast:com.burningdisk.screen"
-
-        var webrtcReady = false
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -359,16 +358,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
 
     private fun startPeer() {
         closePeer()
-        if (!webrtcReady) {
-            PeerConnectionFactory.initialize(
-                PeerConnectionFactory.InitializationOptions.builder(context)
-                    // Tell the TV's browser to show each frame as soon as it's decoded
-                    // (the same "playout delay 0" hint cloud gaming uses) instead of buffering.
-                    .setFieldTrials("WebRTC-ForcePlayoutDelay/min_ms:0,max_ms:0/")
-                    .createInitializationOptions(),
-            )
-            webrtcReady = true
-        }
+        com.burningdisk.app.net.WebRtc.init(context)
         val eglBase = this.egl ?: EglBase.create().also { this.egl = it }
         if (factoryCodec != codec) {
             runCatching { this.factory?.dispose() }
@@ -415,6 +405,9 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
                 it.maxBitrateBps = maxBitrate
                 it.maxFramerate = 60
             }
+            // Pixel-perfect frames are already tiny: never let WebRTC shrink them further,
+            // drop a frame instead (it's never more than 16 ms of picture).
+            if (maxW <= 512) params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
             transceiver.sender.setParameters(params)
         }
 

@@ -4,6 +4,7 @@ import com.burningdisk.app.data.discImportTip
 import com.burningdisk.app.data.supportedSystemsText
 import com.burningdisk.app.data.longLabel
 import com.burningdisk.app.data.label
+import com.burningdisk.app.data.castSize
 import com.burningdisk.app.ui.components.TileMenu
 import com.burningdisk.app.ui.components.TileMenuEntry
 import android.content.res.Configuration
@@ -70,6 +71,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -157,6 +159,7 @@ class GameActivity : ComponentActivity() {
 
     // Friends' phones as controllers (friends edition for now). Created on first use.
     private var hub by mutableStateOf<PlayerHub?>(null)
+    private val lowLatencyWifi by lazy { com.burningdisk.app.net.LowLatencyWifi(this) }
     private var playersOpen by mutableStateOf(false)
     private val remoteInput = object : PlayerInput {
         override fun key(port: Int, keyCode: Int, pressed: Boolean) {
@@ -366,6 +369,13 @@ class GameActivity : ComponentActivity() {
         // held upright, controls across the whole screen, no picture.
         val castPhase = caster?.status?.collectAsState()?.value?.phase
         val casting = castPhase == CastPhase.STREAMING || castPhase == CastPhase.CONNECTING
+        // Keep Wi-Fi awake (no power-save naps) while a TV or a friend's phone is connected.
+        val friendsHere = (hub?.players?.collectAsState()?.value?.size ?: 0) > 0
+        val needFastWifi = casting || friendsHere
+        DisposableEffect(needFastWifi) {
+            lowLatencyWifi.hold(needFastWifi)
+            onDispose { lowLatencyWifi.hold(false) }
+        }
         LaunchedEffect(casting) {
             val orientation = if (casting) SettingsStore.get(this@GameActivity).state.value.castOrientation else settings.gameOrientation
             orientation.apply(this@GameActivity)
@@ -390,10 +400,8 @@ class GameActivity : ComponentActivity() {
                 // says: the phone draws and copies no extra pixels. It's hidden
                 // under the controller backdrop.
                 val density = LocalDensity.current
-                val maxPxW = castQuality.maxWidth.toFloat()
-                val maxPxH = castQuality.maxHeight.toFloat()
-                val pxW = kotlin.math.min(maxPxW, maxPxH * aspect)
-                with(density) { Modifier.align(Alignment.Center).size(pxW.toDp(), (pxW / aspect).toDp()) }
+                val (pxW, pxH) = game.system.castSize(castQuality, portrait)
+                with(density) { Modifier.align(Alignment.Center).size(pxW.toDp(), pxH.toDp()) }
             } else {
                 Modifier
                     .align(BiasAlignment(screen.x * 2 - 1, screen.y * 2 - 1))
@@ -511,6 +519,7 @@ class GameActivity : ComponentActivity() {
         if (!::retroView.isInitialized || lastPortrait == portrait) return
         lastPortrait = portrait
         reloadLayout(portrait)
+        applyCastVideo(restart = false)  // the TV picture follows the new shape
         retroView.viewportAlignment = if (portrait) ViewportAlignment.TOP else ViewportAlignment.CENTER
         if (game.system == GameSystem.NDS) {
             retroView.updateVariables(*game.system.coreOptions(settings.snesCore, portrait).map { Variable(it.key, it.value) }.toTypedArray())
@@ -585,7 +594,8 @@ class GameActivity : ComponentActivity() {
 
     private fun applyCastVideo(restart: Boolean) {
         val c = caster ?: return
-        c.configure(castQuality.maxWidth, castQuality.maxHeight, castQuality.bitrate, castCodec.sdpName)
+        val (w, h) = game.system.castSize(castQuality, lastPortrait ?: isPortrait())
+        c.configure(w, h, castQuality.bitrate, castCodec.sdpName)
         if (restart) c.restartVideo()
     }
 
