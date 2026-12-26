@@ -91,6 +91,8 @@ data class AppSettings(
     val rumble: Boolean = true,
     /** 0..1: how strong presses and rumble feel. */
     val vibrationStrength: Float = 0.8f,
+    /** The selected cartridge on the home screen follows how you tilt the phone. */
+    val tiltCartridges: Boolean = true,
     val autoHidePad: Boolean = true,
     val padSkin: SkinChoice = SkinChoice.AUTO,
     val snesCore: SnesCore = SnesCore.SNES9X,
