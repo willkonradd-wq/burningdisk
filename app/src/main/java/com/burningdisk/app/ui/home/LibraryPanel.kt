@@ -6,8 +6,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +20,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,9 +65,10 @@ fun organize(games: List<Game>, sort: LibrarySort, consoles: Set<GameSystem>): L
 
 /**
  * Opened by tapping "Library": how to order the shelf, and which consoles to show.
- * Changes apply straight away; tap outside or Done to close.
+ * Styled like Settings: titled panels with rows, a highlighted row for the chosen
+ * order and switches for the consoles. Changes apply straight away; tap outside or
+ * Done to close.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryPanel(
     all: List<Game>,
@@ -79,64 +93,119 @@ fun LibraryPanel(
                 .padding(16.dp)
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(Bd.Night)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
                 // Swallow taps on the card itself so they don't close it.
                 .clickable(remember { MutableInteractionSource() }, indication = null) {}
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(14.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Library", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Row(Modifier.padding(start = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.FilterList, null, tint = Bd.Flame, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Library", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Sort and filter your games", color = Bd.Muted, fontSize = 12.sp)
+                }
                 Text(
-                    "Done", color = Bd.Ember, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    "Done", color = Bd.Flame, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onDismiss).padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            Heading("Sort by")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LibrarySort.entries.forEach { s -> Chip(s.label, s == sort) { onSort(s) } }
-            }
-            Spacer(Modifier.height(18.dp))
-            Heading("Consoles")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("All · ${all.size}", consoles.isEmpty()) { onConsoles(emptySet()) }
-                systems.forEach { sys ->
-                    val on = sys in consoles
-                    Chip("${sys.longLabel} · ${counts[sys]}", on, dot = sys.accent) {
-                        onConsoles(if (on) consoles - sys else consoles + sys)
-                    }
+
+            Panel("Sort by") {
+                LibrarySort.entries.forEach { s ->
+                    SortRow(s.label, sortIcon(s), s == sort) { onSort(s) }
                 }
             }
-            if (consoles.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text("Tap more consoles to show them together, or All to clear.", color = Bd.Muted, fontSize = 12.sp)
+
+            Panel("Consoles") {
+                ConsoleRow("All consoles", "${all.size} games", null, consoles.isEmpty()) { onConsoles(emptySet()) }
+                systems.forEach { sys ->
+                    val on = sys in consoles
+                    ConsoleRow(sys.longLabel, "${counts[sys]} games", sys.accent, on) { v ->
+                        onConsoles(if (v) consoles + sys else consoles - sys)
+                    }
+                }
+                Text(
+                    "Switch on more than one console to show them together. All consoles clears the filter.",
+                    color = Bd.Muted, fontSize = 12.sp,
+                )
             }
         }
     }
 }
 
-@Composable
-private fun Heading(text: String) {
-    Text(text, color = Bd.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(8.dp))
+private fun sortIcon(s: LibrarySort): ImageVector = when (s) {
+    LibrarySort.RECENT -> Icons.Filled.History
+    LibrarySort.AZ -> Icons.Filled.SortByAlpha
+    LibrarySort.ADDED -> Icons.Filled.AddCircleOutline
+    LibrarySort.PLAYTIME -> Icons.Filled.Timer
+    LibrarySort.CONSOLE -> Icons.Filled.SportsEsports
 }
 
+/** Same look as a Settings section: dark panel, thin edge, small orange title. */
 @Composable
-private fun Chip(label: String, on: Boolean, dot: Color? = null, onClick: () -> Unit) {
+private fun Panel(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Bd.Panel)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = Bd.Flame, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        content()
+    }
+}
+
+/** A sort choice, highlighted like the selected category in Settings. */
+@Composable
+private fun SortRow(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
-            .clip(RoundedCornerShape(50))
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Bd.Flame.copy(alpha = 0.25f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .background(if (on) Color.White else Bd.Glass)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (dot != null) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.padding(start = 6.dp))
+        Icon(icon, null, tint = if (selected) Color.White else Bd.Flame, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (selected) Icon(Icons.Filled.Check, "Selected", tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** A console with a switch, like a Settings toggle row. */
+@Composable
+private fun ConsoleRow(label: String, count: String, dot: Color?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            if (dot != null) Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+            else Icon(Icons.Filled.SportsEsports, null, tint = Bd.Flame, modifier = Modifier.size(22.dp))
         }
-        Text(label, color = if (on) Bd.Ember else Color.White, fontSize = 14.sp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label, color = Color.White, fontSize = 15.sp)
+            Text(count, color = Bd.Muted, fontSize = 12.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = Bd.Flame, checkedThumbColor = Color.White),
+        )
     }
 }
