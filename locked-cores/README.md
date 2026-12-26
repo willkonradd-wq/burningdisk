@@ -2,7 +2,7 @@
 
 These are the exact libretro cores (arm64-v8a, 16 KB aligned) that were tested in the
 Build A preview (#68) on 2026-12-26. They came from the libretro buildbot
-(`nightly/android/latest/arm64-v8a`). CI unzips these and checks them against
+(`nightly/android/latest/arm64-v8a`). CI (see `.github/workflows/build.yml`) unzips these and checks them against
 `SHA256SUMS`, so every build, including the Google Play one, ships the same tested
 files instead of whatever nightly happens to be current.
 
