@@ -66,7 +66,7 @@ private fun specFor(system: GameSystem): CartSpec = when (system) {
  * label. [tilt] turns it in degrees; when [idle] it sways gently on its own.
  */
 @Composable
-fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, idle: Boolean = false, systemLabel: Boolean = false) {
+fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, pitch: Float = 0f, idle: Boolean = false, systemLabel: Boolean = false) {
     val spec = specFor(game.system)
     val sway = if (idle) {
         val t = rememberInfiniteTransition(label = "sway")
@@ -74,6 +74,8 @@ fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, id
         v
     } else 0f
     val angle = tilt + sway
+    // Turned past 90° on either axis we're looking at the back: no label, just plastic.
+    val facing = kotlin.math.cos(Math.toRadians(angle.toDouble())) * kotlin.math.cos(Math.toRadians(pitch.toDouble())) >= 0.0
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         // Fit the cart into the space, leaving room for its thickness.
@@ -86,12 +88,13 @@ fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, id
                 .size(w, h)
                 .graphicsLayer {
                     rotationY = angle
-                    rotationX = 4f
+                    rotationX = 4f + pitch
                     cameraDistance = 16f * density
                 },
         ) {
             // Body with a visible edge on the side it turns toward.
-            Canvas(Modifier.fillMaxSize()) { drawCartBody(spec, angle) }
+            Canvas(Modifier.fillMaxSize()) { drawCartBody(spec, angle, back = !facing) }
+            if (facing) {
             val l = spec.label
             Box(
                 Modifier
@@ -103,6 +106,7 @@ fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, id
             }
             // Gloss across the label and body that slides as it turns.
             Canvas(Modifier.fillMaxSize()) { drawGloss(spec, angle) }
+            }
         }
     }
 }
@@ -133,7 +137,7 @@ private fun outline(spec: CartSpec, s: Size): Path {
     return path
 }
 
-private fun DrawScope.drawCartBody(spec: CartSpec, angle: Float) {
+private fun DrawScope.drawCartBody(spec: CartSpec, angle: Float, back: Boolean = false) {
     val body = outline(spec, size)
     val depth = size.width * 0.06f
     // Thickness: a darker copy shifted away from the viewer.
@@ -153,6 +157,15 @@ private fun DrawScope.drawCartBody(spec: CartSpec, angle: Float) {
         ),
     )
     drawPath(body, Color.White.copy(alpha = 0.18f), style = Stroke(width = size.width * 0.008f))
+    if (back) {
+        // The back: a plain panel with a screw and a few moulded ridges.
+        val w = size.width; val h = size.height
+        val groove = lerpColor(spec.body, Color.Black, 0.35f)
+        drawRoundRect(groove.copy(alpha = 0.5f), Offset(w * 0.18f, h * 0.18f), Size(w * 0.64f, h * 0.46f), CornerRadius(w * 0.03f, w * 0.03f), style = Stroke(width = w * 0.01f))
+        drawCircle(groove, radius = w * 0.035f, center = Offset(w * 0.5f, h * 0.41f))
+        for (i in 0 until 4) drawLine(groove, Offset(w * 0.3f, h * (0.74f + i * 0.045f)), Offset(w * 0.7f, h * (0.74f + i * 0.045f)), strokeWidth = h * 0.012f)
+        return
+    }
 
     val w = size.width
     val h = size.height

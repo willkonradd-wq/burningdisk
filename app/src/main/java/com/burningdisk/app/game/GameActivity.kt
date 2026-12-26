@@ -140,6 +140,8 @@ class GameActivity : ComponentActivity() {
 
     private lateinit var library: Library
     private lateinit var settings: AppSettings
+    /** Press feel and rumble for this console. */
+    private val gameHaptics by lazy { GameHaptics(this, game.system) }
     private lateinit var game: Game
     private lateinit var retroView: GLRetroView
     private var resumedAt = 0L
@@ -295,6 +297,16 @@ class GameActivity : ComponentActivity() {
             audioEnabled = !gameMuted
         }
         lifecycle.addObserver(retroView)
+        // The game's rumble: player 1's goes to this phone, players 2+ to their own phones.
+        lifecycleScope.launch {
+            retroView.getRumbleEvents().collect { e ->
+                if (e.port == 0) {
+                    if (settings.rumble) gameHaptics.rumble(e.strengthWeak, e.strengthStrong)
+                } else if (settings.rumble) {
+                    hub?.rumble(slot = e.port + 1, weak = e.strengthWeak, strong = e.strengthStrong)
+                }
+            }
+        }
         caster = createTvCaster(this, settings.castAppId)?.also {
             it.attach(retroView)
             it.setTvStats(settings.castShowStats)
@@ -475,7 +487,10 @@ class GameActivity : ComponentActivity() {
                 val d = LocalDensity.current
                 CompositionLocalProvider(
                     LocalDensity provides Density(d.density * settings.padScale, d.fontScale),
-                    LocalPadLook provides PadLook(settings.padOpacity, settings.haptics),
+                    LocalPadLook provides PadLook(
+                        settings.padOpacity, settings.haptics,
+                        gameHaptics.also { it.strength = settings.vibrationStrength },
+                    ),
                     LocalPadSkin provides skin,
                 ) {
                     TouchPad(
@@ -747,6 +762,7 @@ class GameActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (::game.isInitialized) gameHaptics.stop()
         if (::game.isInitialized && resumedAt > 0) {
             val seconds = (SystemClock.elapsedRealtime() - resumedAt) / 1000
             val id = game.id

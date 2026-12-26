@@ -49,7 +49,15 @@ enum class CastCodec(val label: String, val sdpName: String) {
 }
 
 enum class BackgroundStyle(val label: String) {
-    WAVES("Waves"), EMBERS("Embers"), GRADIENT("Gradient"), IMAGE("My image")
+    WAVES("Waves"), EMBERS("Embers"), GRADIENT("Gradient"),
+    SYNTHWAVE("Retro grid"), STARFIELD("Warp stars"), PIXELS("Pixel rain"),
+    AURORA("Aurora"), CRT("CRT glow"), BOKEH("Bokeh"),
+    IMAGE("My image")
+}
+
+/** How the home shelf is ordered. */
+enum class LibrarySort(val label: String) {
+    RECENT("Recently played"), AZ("A to Z"), ADDED("Date added"), PLAYTIME("Time played"), CONSOLE("Console")
 }
 
 enum class Motion(val label: String, val speed: Float) {
@@ -79,6 +87,10 @@ data class AppSettings(
     val padOpacity: Float = 0.75f,
     val padScale: Float = 1.0f,
     val haptics: Boolean = true,
+    /** The game's own rumble (Rumble Pak, two-motor pads, rumble carts). */
+    val rumble: Boolean = true,
+    /** 0..1: how strong presses and rumble feel. */
+    val vibrationStrength: Float = 0.8f,
     val autoHidePad: Boolean = true,
     val padSkin: SkinChoice = SkinChoice.AUTO,
     val snesCore: SnesCore = SnesCore.SNES9X,
@@ -93,6 +105,9 @@ data class AppSettings(
     val showClock: Boolean = true,
     // Box art
     val autoBoxArt: Boolean = true,
+    // Library shelf: order, and which consoles to show (empty = all)
+    val librarySort: LibrarySort = LibrarySort.RECENT,
+    val libraryConsoles: Set<GameSystem> = emptySet(),
     // TV casting (friends edition): the Cast receiver ID from cast.google.com/publish
     val castAppId: String = "",
     val castShowStats: Boolean = true,

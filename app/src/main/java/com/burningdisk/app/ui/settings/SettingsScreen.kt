@@ -216,7 +216,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Hint("Match console picks a look for each system, like a grey handheld body or coloured 16-bit buttons. The skin also fills the space around the game.")
                     SliderRow("Opacity", s.padOpacity, 0.2f..1f, "${(s.padOpacity * 100).toInt()}%") { v -> set { it.copy(padOpacity = v) } }
                     SliderRow("Size", s.padScale, 0.8f..1.3f, "${(s.padScale * 100).toInt()}%") { v -> set { it.copy(padScale = v) } }
-                    Toggle("Vibrate on press", null, s.haptics) { v -> set { it.copy(haptics = v) } }
+                    Toggle("Vibrate on press", "Each console has its own feel: a crisp click, a soft bump or a deep thud.", s.haptics) { v -> set { it.copy(haptics = v) } }
+                    Toggle("Game rumble", "Rumble Pak and two-motor pad games shake your phone, and friends' Android phones too.", s.rumble) { v -> set { it.copy(rumble = v) } }
+                    SliderRow("Vibration strength", s.vibrationStrength, 0.2f..1f, "${(s.vibrationStrength * 100).toInt()}%") { v -> set { it.copy(vibrationStrength = v) } }
                     Toggle("Hide when a controller is used", "The touch pad disappears as soon as you press a button on a Bluetooth controller.", s.autoHidePad) { v ->
                         set { it.copy(autoHidePad = v) }
                     }

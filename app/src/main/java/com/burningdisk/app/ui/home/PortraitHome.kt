@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -61,6 +62,8 @@ import com.burningdisk.app.data.Game
 import com.burningdisk.app.data.blurb
 import com.burningdisk.app.data.storeEdition
 import com.burningdisk.app.ui.components.CartridgeArt
+import com.burningdisk.app.ui.components.cartSpin
+import com.burningdisk.app.ui.components.rememberCartSpin
 import com.burningdisk.app.ui.components.TagChip
 import com.burningdisk.app.ui.theme.Bd
 import java.text.DateFormat
@@ -75,6 +78,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun PortraitHome(
     games: List<Game>,
+    total: Int,
+    filtered: Boolean,
+    onLibrary: () -> Unit,
     pager: PagerState,
     topBar: @Composable () -> Unit,
     onPlay: (Game) -> Unit,
@@ -95,14 +101,7 @@ fun PortraitHome(
     ) {
         Box(Modifier.padding(horizontal = 16.dp)) { topBar() }
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.Bottom) {
-            Text("Library", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Light)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                if (games.size == 1) "1 game" else "${games.size} games",
-                color = Bd.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp),
-            )
-        }
+        Box(Modifier.padding(horizontal = 12.dp)) { LibraryHeader(games.size, total, filtered, null, onLibrary) }
         Spacer(Modifier.height(12.dp))
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -142,7 +141,9 @@ fun PortraitHome(
         }
 
         Spacer(Modifier.height(10.dp))
-        PageDots(count = games.size + 1, current = pager.currentPage, Modifier.align(Alignment.CenterHorizontally))
+        PageDots(count = games.size + 1, current = pager.currentPage, Modifier.align(Alignment.CenterHorizontally)) { i ->
+            scope.launch { pager.animateScrollToPage(i) }
+        }
         Spacer(Modifier.height(14.dp))
 
         AnimatedContent(
@@ -164,7 +165,8 @@ fun PortraitHome(
 /** The game as a 3D cartridge that turns as you swipe and sways when selected. */
 @Composable
 private fun GameCard(game: Game, modifier: Modifier, selected: Boolean, tilt: Float) {
-    Box(modifier) {
+    val spin = rememberCartSpin()
+    Box(if (selected) modifier.cartSpin(spin) else modifier) {
         // A soft glow under the selected cartridge.
         if (selected) {
             Box(
@@ -175,7 +177,7 @@ private fun GameCard(game: Game, modifier: Modifier, selected: Boolean, tilt: Fl
                     .background(Brush.radialGradient(listOf(Bd.Flame.copy(alpha = 0.45f), Color.Transparent))),
             )
         }
-        CartridgeArt(game, Modifier.fillMaxSize(), tilt = tilt, idle = selected)
+        CartridgeArt(game, Modifier.fillMaxSize(), tilt = tilt + spin.yaw.value, pitch = spin.pitch.value, idle = selected && !spin.active)
     }
 }
 
@@ -197,20 +199,54 @@ private fun AddCard(modifier: Modifier) {
 }
 
 @Composable
-private fun PageDots(count: Int, current: Int, modifier: Modifier) {
+private fun PageDots(count: Int, current: Int, modifier: Modifier, onPick: (Int) -> Unit) {
     // With a big library, show a window of dots around the current card.
+    // Each dot sits in a finger-sized target: tap one to jump to that game.
     val window = 9
     val start = (current - window / 2).coerceIn(0, maxOf(0, count - window))
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         for (i in start until minOf(count, start + window)) {
             val on = i == current
             Box(
                 Modifier
-                    .size(width = if (on) 18.dp else 6.dp, height = 6.dp)
+                    .size(width = if (on) 34.dp else 22.dp, height = 32.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (on) Color.White else Color.White.copy(alpha = 0.35f)),
-            )
+                    .clickable { onPick(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(width = if (on) 18.dp else 7.dp, height = 7.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (on) Color.White else Color.White.copy(alpha = 0.35f)),
+                )
+            }
         }
+    }
+}
+
+/** "Library · 12 games ▾": tap to sort and filter the shelf. Shared by both home layouts. */
+@Composable
+internal fun LibraryHeader(shown: Int, total: Int, filtered: Boolean, sortLabel: String?, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text("Library", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Light)
+        Icon(Icons.Filled.ExpandMore, "Sort and filter", tint = Color.White, modifier = Modifier.size(26.dp).padding(bottom = 2.dp))
+        Spacer(Modifier.width(8.dp))
+        val count = when {
+            filtered -> "$shown of $total games"
+            shown == 1 -> "1 game"
+            else -> "$shown games"
+        }
+        Text(
+            if (sortLabel != null) "$count · $sortLabel" else count,
+            color = if (filtered) Bd.Ember else Bd.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp),
+        )
     }
 }
 

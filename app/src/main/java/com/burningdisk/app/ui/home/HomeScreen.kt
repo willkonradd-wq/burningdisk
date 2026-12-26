@@ -135,9 +135,13 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    val games = remember(data.games) {
-        data.games.sortedWith(compareByDescending<Game> { it.lastPlayedAt }.thenByDescending { it.addedAt })
+    val settingsStore = remember { SettingsStore.get(context) }
+    val settings by settingsStore.state.collectAsState()
+    // The shelf, in the order and with the consoles picked in the Library panel.
+    val games = remember(data.games, settings.librarySort, settings.libraryConsoles) {
+        organize(data.games, settings.librarySort, settings.libraryConsoles)
     }
+    var libraryPanel by remember { mutableStateOf(false) }
     // Index 0 is the "Add games" tile; games start at 1.
     var focused by remember { mutableIntStateOf(if (data.games.isEmpty()) 0 else 1) }
     if (focused > games.size) focused = games.size
@@ -183,7 +187,6 @@ fun HomeScreen(
     var homeMenu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
 
-    val settings by remember { SettingsStore.get(context) }.state.collectAsState()
     val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
     // Portrait shelf: one page per game, then "Add games". Kept in step with [focused].
@@ -228,6 +231,9 @@ fun HomeScreen(
         if (portrait) {
             PortraitHome(
                 games = games,
+                total = data.games.size,
+                filtered = settings.libraryConsoles.isNotEmpty(),
+                onLibrary = { libraryPanel = true },
                 pager = pager,
                 topBar = { TopBar({ homeMenu = true }, showClock = settings.showClock) },
                 onPlay = play,
@@ -244,7 +250,9 @@ fun HomeScreen(
                 .padding(horizontal = 28.dp, vertical = 14.dp),
         ) {
             TopBar({ homeMenu = true }, showClock = settings.showClock)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
+            LibraryHeader(games.size, data.games.size, settings.libraryConsoles.isNotEmpty(), settings.librarySort.label) { libraryPanel = true }
+            Spacer(Modifier.height(8.dp))
 
             // ------------------------------------------------ the tile row
             LazyRow(
@@ -320,6 +328,17 @@ fun HomeScreen(
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+
+        if (libraryPanel) {
+            LibraryPanel(
+                all = data.games,
+                sort = settings.librarySort,
+                consoles = settings.libraryConsoles,
+                onSort = { v -> settingsStore.update { it.copy(librarySort = v) }; focused = if (games.isEmpty()) 0 else 1 },
+                onConsoles = { v -> settingsStore.update { it.copy(libraryConsoles = v) }; focused = 1 },
+                onDismiss = { libraryPanel = false },
+            )
+        }
 
         // The home menu: same tile grid as the in-game pause menu.
         if (homeMenu) {

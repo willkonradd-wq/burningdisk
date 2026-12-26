@@ -76,6 +76,25 @@
   .stick .knob { position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; margin: -21% 0 0 -21%; border-radius: 50%; background: rgba(255,255,255,.22); border: 2px solid rgba(255,255,255,.4); }
   .stick.on .knob { background: var(--btn-on); border-color: var(--ember); }
 
+  /* --- layout editor --- */
+  .cluster { transform-origin: center; }
+  body.lefty #left { left: auto; right: max(4vw, env(safe-area-inset-right)); }
+  body.lefty #right { right: auto; left: max(4vw, env(safe-area-inset-left)); }
+  body.lefty #extra { right: auto; left: calc(max(4vw, env(safe-area-inset-left)) + var(--u) * 50); }
+  body.editing .cluster { outline: 2px dashed rgba(255,255,255,.35); outline-offset: 6px; border-radius: 16px; cursor: move; touch-action: none; }
+  body.editing .cluster.sel { outline: 3px solid var(--flame); }
+  #edit { display: none; position: fixed; left: 50%; bottom: max(8px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 15;
+    background: rgba(12,3,5,.94); border: 1px solid var(--line); border-radius: 18px; padding: 10px 12px; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; max-width: 96vw; }
+  body.editing #edit { display: flex; }
+  #edit button { padding: 8px 12px; border-radius: 999px; border: 0; background: rgba(255,255,255,.1); color: #fff; font-size: 14px; font-weight: 700; min-height: 36px; }
+  #edit button.primary { background: var(--flame); }
+  #edit label { color: rgba(255,255,255,.75); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  #edit input[type=range] { width: 110px; }
+  #edithint { position: fixed; top: max(48px, calc(env(safe-area-inset-top) + 40px)); left: 50%; transform: translateX(-50%); z-index: 15; display: none;
+    background: rgba(0,0,0,.55); padding: 6px 14px; border-radius: 999px; font-size: 13px; white-space: nowrap; }
+  body.editing #edithint { display: block; }
+  #editbtn { padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.45); border: 0; color: #fff; font-size: 13px; }
+
   #rotate { background: rgba(10,2,3,.94); z-index: 20; }
   @media (orientation: landscape) { #rotate { display: none !important; } }
 </style>
@@ -97,7 +116,15 @@
 </div>
 
 <div id="pad" class="hidden">
-  <div id="bar"><div id="badge"><span class="dot"></span><span id="who">Player</span></div><button id="fs">Full screen</button></div>
+  <div id="bar"><div id="badge"><span class="dot"></span><span id="who">Player</span></div><button id="editbtn">✏️ Edit</button><button id="fs">Full screen</button></div>
+  <div id="edithint">Drag a group to move it · tap one to resize it</div>
+  <div id="edit">
+    <label>Size <input id="esize" type="range" min="60" max="170" value="100"></label>
+    <label>See-through <input id="eop" type="range" min="25" max="100" value="100"></label>
+    <button id="eclassic">Classic</button><button id="ebig">Big</button><button id="ecompact">Compact</button>
+    <button id="elefty">Swap sides</button><button id="evib">Vibration: on</button>
+    <button id="ereset">Reset</button><button id="edone" class="primary">Done</button>
+  </div>
   <div id="lsh" class="cluster"></div>
   <div id="rsh" class="cluster"></div>
   <div id="left" class="cluster"></div>
@@ -199,6 +226,7 @@ function onMessage(m) {
     case 'joined':
       joined = true;
       build(m.pad);
+      loadLayout(m.pad, m.layout);
       $('who').textContent = `P${m.player} · ${localStorage.bdName || 'Player'}`;
       $('badge').classList.remove('lost');
       show('pad');
@@ -210,7 +238,7 @@ function onMessage(m) {
     case 'denied': joined = false; closeFast(); ws.onclose = null; ws.close(); waiting('Not this time', 'The host declined. Refresh to ask again.'); break;
     case 'kicked': joined = false; closeFast(); ws.onclose = null; ws.close(); waiting('Removed from the game', 'Refresh to ask to join again.'); break;
     case 'rtc-answer': if (fastPc) fastPc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => closeFast()); break;
-    case 'rumble': if (navigator.vibrate) navigator.vibrate(m.ms || 60); break;
+    case 'rumble': rumble(m); break;
   }
 }
 
@@ -280,16 +308,23 @@ function targetAt(x, y) {
   return hit && hit.closest('[data-bit],[data-c],[data-dpad],[data-stick]');
 }
 
+// How a press feels, per console: a crisp click for 8-bit and handhelds, a softer bump
+// for 16/32-bit pads, a deeper thud for the 3D-era pads, a light tick for touch-screen games.
+const FEEL = { NES: 9, GB: 9, GBA: 13, SNES: 13, NDS: 5, PSX: 22, N64: 22 };
+function feel() { if (navigator.vibrate && LAY.vib !== false) navigator.vibrate(FEEL[built] || 9); }
+
 function onDown(e) {
   if (!joined) return;
+  if (editing) return editDown(e);
   const t = targetAt(e.clientX, e.clientY);
   if (!t) return;
   e.preventDefault();
   fingers.set(e.pointerId, { el: t, x: e.clientX, y: e.clientY });
-  if (navigator.vibrate && (t.dataset.bit || t.dataset.c)) navigator.vibrate(8);
+  if (t.dataset.bit !== undefined || t.dataset.c !== undefined || t.dataset.dpad) feel();
   update();
 }
 function onMove(e) {
+  if (editing) return editMove(e);
   const f = fingers.get(e.pointerId);
   if (!f) return;
   e.preventDefault();
@@ -298,19 +333,19 @@ function onMove(e) {
     const t = targetAt(f.x, f.y);
     if (t && t !== f.el && (t.dataset.bit !== undefined || t.dataset.c !== undefined)) {
       f.el = t;
-      if (navigator.vibrate) navigator.vibrate(8);
+      feel();
     }
   }
   update();
 }
-function onUp(e) { if (fingers.delete(e.pointerId)) update(); }
+function onUp(e) { if (editing) return editUp(e); if (fingers.delete(e.pointerId)) update(); }
 
 document.addEventListener('pointerdown', onDown, { passive: false });
 document.addEventListener('pointermove', onMove, { passive: false });
 document.addEventListener('pointerup', onUp);
 document.addEventListener('pointercancel', onUp);
 document.addEventListener('contextmenu', (e) => e.preventDefault());
-document.addEventListener('touchstart', (e) => { if (joined) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchstart', (e) => { if (joined && !e.target.closest('#bar, #edit')) e.preventDefault(); }, { passive: false });
 
 function update() {
   let mask = 0, lx = 0, ly = 0, rx = 0, ry = 0;
@@ -378,6 +413,97 @@ heartbeat = setInterval(() => { if (ws && ws.readyState === 1 && joined) ws.send
 setInterval(() => { const l = lane(); if (l && joined) l.send('q,' + performance.now().toFixed(1)); }, 3000);
 setInterval(() => { if (ws && ws.readyState === 1 && !joined) ws.send('p'); }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && joined) { lastSent = ''; update(); } });
+
+// ------------------------------------------------------------ the game's rumble
+
+function rumble(m) {
+  if (!navigator.vibrate || LAY.vib === false) return;
+  if (!m.level) { navigator.vibrate(0); return; }
+  // Browsers can't set strength: the strong motor buzzes solid, the light one pulses.
+  if (m.strong) navigator.vibrate(4000);
+  else { const p = []; for (let i = 0; i < 80; i++) p.push(18, 32); navigator.vibrate(p); }
+}
+
+// ------------------------------------------------------------ layout editor
+// Each group (d-pad, face buttons, start/select, shoulders, C buttons) can be moved and
+// resized. The layout is saved on the host's phone for this player and console, so it
+// comes back next time, and kept in this browser too as a backup.
+
+const GROUPS = ['left', 'right', 'center', 'lsh', 'rsh', 'extra'];
+const fresh = () => ({ g: {}, op: 100, lefty: false, vib: true });
+let LAY = fresh(), editing = false, selected = null, drag = null;
+
+function applyLayout() {
+  document.body.classList.toggle('lefty', !!LAY.lefty);
+  for (const id of GROUPS) {
+    const g = LAY.g[id] || { x: 0, y: 0, s: 100 };
+    const base = id === 'center' ? 'translateX(-50%) ' : '';
+    $(id).style.transform = `${base}translate(${g.x}vw, ${g.y}vh) scale(${g.s / 100})`;
+    $(id).style.opacity = LAY.op / 100;
+  }
+  $('evib').textContent = 'Vibration: ' + (LAY.vib === false ? 'off' : 'on');
+  $('elefty').textContent = LAY.lefty ? 'Swap back' : 'Swap sides';
+}
+function loadLayout(style, fromHost) {
+  let saved = fromHost;
+  if (!saved) try { saved = JSON.parse(localStorage['bdLayout_' + style] || 'null'); } catch (e) {}
+  LAY = Object.assign(fresh(), saved || {});
+  applyLayout();
+}
+function saveLayout() {
+  try { localStorage['bdLayout_' + built] = JSON.stringify(LAY); } catch (e) {}
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'layout', pad: built, layout: LAY }));
+}
+function group(id) { return LAY.g[id] || (LAY.g[id] = { x: 0, y: 0, s: 100 }); }
+function select(id) {
+  selected = id;
+  for (const g of GROUPS) $(g).classList.toggle('sel', g === id);
+  $('esize').value = id ? group(id).s : 100;
+}
+function setEditing(on) {
+  editing = on;
+  fingers.clear(); update();
+  document.body.classList.toggle('editing', on);
+  if (!on) { select(null); saveLayout(); }
+}
+function editDown(e) {
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
+  if (hit && hit.closest('#edit, #bar')) return;   // let the toolbar's buttons work
+  const c = hit && hit.closest('.cluster');
+  e.preventDefault();
+  if (!c) { select(null); return; }
+  select(c.id);
+  const g = group(c.id);
+  drag = { id: c.id, pid: e.pointerId, x: e.clientX, y: e.clientY, gx: g.x, gy: g.y };
+}
+function editMove(e) {
+  if (!drag || drag.pid !== e.pointerId) return;
+  e.preventDefault();
+  const g = group(drag.id);
+  g.x = Math.round((drag.gx + (e.clientX - drag.x) / innerWidth * 100) * 10) / 10;
+  g.y = Math.round((drag.gy + (e.clientY - drag.y) / innerHeight * 100) * 10) / 10;
+  applyLayout();
+}
+function editUp(e) { if (drag && drag.pid === e.pointerId) drag = null; }
+
+function preset(scale, inset) {
+  LAY.g = {};
+  for (const id of GROUPS) {
+    const sideways = id === 'left' || id === 'lsh' ? inset : id === 'right' || id === 'rsh' || id === 'extra' ? -inset : 0;
+    LAY.g[id] = { x: LAY.lefty ? -sideways : sideways, y: 0, s: scale };
+  }
+  applyLayout();
+}
+$('editbtn').onclick = () => setEditing(true);
+$('edone').onclick = () => setEditing(false);
+$('esize').oninput = () => { if (selected) { group(selected).s = Number($('esize').value); applyLayout(); } };
+$('eop').oninput = () => { LAY.op = Number($('eop').value); applyLayout(); };
+$('eclassic').onclick = () => preset(100, 0);
+$('ebig').onclick = () => preset(130, 2);
+$('ecompact').onclick = () => preset(80, 6);
+$('elefty').onclick = () => { LAY.lefty = !LAY.lefty; applyLayout(); };
+$('evib').onclick = () => { LAY.vib = LAY.vib === false; applyLayout(); if (LAY.vib) feel(); };
+$('ereset').onclick = () => { const v = LAY.vib; LAY = fresh(); LAY.vib = v; select(null); applyLayout(); };
 
 // ------------------------------------------------------------ start
 
