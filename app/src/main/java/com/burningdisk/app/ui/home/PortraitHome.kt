@@ -100,11 +100,16 @@ fun PortraitHome(
     val scope = rememberCoroutineScope()
     val current = games.getOrNull(pager.currentPage)
 
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+    // On most phones the details get a fixed height, so the cartridges stay the same size
+    // as you swipe between games with longer or shorter titles. Very short screens let the
+    // details size themselves so nothing is cut off.
+    val detailsHeight = if (maxHeight > 760.dp) 372.dp else null
     Column(
         Modifier
             .fillMaxSize()
-            .systemBarsPadding()
-            .verticalScroll(rememberScrollState())
+            // Everything fits on one screen (no scrolling): the cartridge shelf takes
+            // whatever height is left after the header and the game's details.
             .padding(vertical = 14.dp),
     ) {
         Box(Modifier.padding(horizontal = 16.dp)) { topBar() }
@@ -112,7 +117,7 @@ fun PortraitHome(
         Box(Modifier.padding(horizontal = 12.dp)) { LibraryHeader(games.size, total, filtered, null, onLibrary) }
         Spacer(Modifier.height(12.dp))
 
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val side = (maxWidth * 0.17f)
             HorizontalPager(
                 state = pager,
@@ -120,14 +125,13 @@ fun PortraitHome(
                 pageSpacing = 14.dp,
                 // A short, gentle flick is enough to move to the next game.
                 flingBehavior = PagerDefaults.flingBehavior(state = pager, snapPositionalThreshold = 0.25f),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
             ) { page ->
                 // Cards shrink and fade as they slide away from the centre.
                 val signed = (pager.currentPage - page) + pager.currentPageOffsetFraction
                 val offset = signed.absoluteValue.coerceIn(0f, 1f)
                 val cardModifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.78f)
+                    .fillMaxSize()
                     .graphicsLayer {
                         val s = 1f - 0.12f * offset
                         scaleX = s
@@ -160,7 +164,10 @@ fun PortraitHome(
             targetState = current,
             transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
             label = "details",
-            modifier = Modifier.padding(horizontal = 20.dp),
+            contentAlignment = Alignment.TopStart,
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .then(if (detailsHeight != null) Modifier.height(detailsHeight) else Modifier),
         ) { game ->
             if (game != null) {
                 GameDetails(game, onPlay = { onPlay(game) }, onOptions = { onOptions(game) })
@@ -168,7 +175,8 @@ fun PortraitHome(
                 EmptyDetails(hasGames = games.isNotEmpty(), onImport, onPatch, onDiscover)
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(10.dp))
+    }
     }
 }
 
@@ -313,7 +321,7 @@ private fun GameDetails(game: Game, onPlay: () -> Unit, onOptions: () -> Unit) {
             Text("Built on ${game.baseGame}", color = Bd.Muted, fontSize = 12.sp)
         }
         Spacer(Modifier.height(10.dp))
-        Text(game.blurb(), color = Bd.Text, fontSize = 15.sp, lineHeight = 21.sp)
+        Text(game.blurb(), color = Bd.Text, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(14.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -387,7 +395,7 @@ private fun EmptyDetails(hasGames: Boolean, onImport: () -> Unit, onPatch: () ->
         Spacer(Modifier.height(8.dp))
         Text(
             "Import your own ROMs, or add a clean base ROM and patch a hack onto it. $supportedSystemsText $discImportTip",
-            color = Bd.Muted, fontSize = 14.sp, lineHeight = 20.sp,
+            color = Bd.Muted, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 6, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(14.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
