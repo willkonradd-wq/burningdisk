@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -303,11 +304,17 @@ private fun GameDetails(game: Game, fill: Boolean, onPlay: () -> Unit, onOptions
     // With a fixed-height details area, the spare room goes between the title and the
     // description, so the description, stats and Start sit lower and fill the screen.
     Column(if (fill) Modifier.fillMaxWidth().fillMaxHeight() else Modifier.fillMaxWidth()) {
-        // Title and console tag sit centred in the space above the description.
+        // Title and console tag sit centred under the cartridge, in the space above the description.
         if (fill) Spacer(Modifier.weight(1f))
-        Text(game.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            game.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             ConsoleChip(game)
             if (game.isHack) {
                 Spacer(Modifier.width(8.dp))
@@ -323,7 +330,7 @@ private fun GameDetails(game: Game, fill: Boolean, onPlay: () -> Unit, onOptions
         }
         if (game.isHack && game.baseGame != null) {
             Spacer(Modifier.height(6.dp))
-            Text("Built on ${game.baseGame}", color = Bd.Muted, fontSize = 12.sp)
+            Text("Built on ${game.baseGame}", color = Bd.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(10.dp))
         if (fill) Spacer(Modifier.weight(1f))
