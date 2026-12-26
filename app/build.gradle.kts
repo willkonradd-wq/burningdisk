@@ -67,7 +67,11 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            // R8 code shrinking (Google Play requires it from 2027): removes unused code
+            // and resources and obfuscates the rest. Keep rules are in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Signing comes from the edition (see productFlavors).
         }
     }

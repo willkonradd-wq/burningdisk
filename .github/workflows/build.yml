@@ -180,6 +180,8 @@ jobs:
           cp app/build/outputs/apk/full/release/app-full-release.apk "BurningDisk-${{ github.run_number }}.apk"
           cp app/build/outputs/apk/store/release/app-store-release.apk "BurningDisk-Store-${{ github.run_number }}.apk"
           cp app/build/outputs/bundle/storeRelease/app-store-release.aab "BurningDisk-Store-${{ github.run_number }}.aab"
+          # R8 mapping: lets Play Console turn obfuscated crash reports back into readable ones.
+          cp app/build/outputs/mapping/storeRelease/mapping.txt "BurningDisk-Store-${{ github.run_number }}-mapping.txt"
           # Record what each edition contains (shown in the PR comment).
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
           {
@@ -227,9 +229,9 @@ jobs:
           gh release create "$TAG" "$APK" --target "$TARGET" --title "$TITLE" $FLAGS --notes-file notes.md
           # Google Play edition: a DRAFT release, visible only to people with write access to the repo.
           PLAY_TAG="play-${{ github.run_number }}"
-          gh release create "$PLAY_TAG" "$STORE_APK" "$STORE_AAB" --draft --target "$TARGET" \
+          gh release create "$PLAY_TAG" "$STORE_APK" "$STORE_AAB" "BurningDisk-Store-${{ github.run_number }}-mapping.txt" --draft --target "$TARGET" \
             --title "Google Play edition #${{ github.run_number }} (private)" \
-            --notes "Private draft. $STORE_AAB is what you upload to Play Console. Do not publish this release."
+            --notes "Private draft. $STORE_AAB is what you upload to Play Console (the AAB already carries the R8 mapping; the .txt is a spare copy). Do not publish this release."
           # Clean-up: remove any Play edition files left on PUBLIC releases from older builds.
           gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate \
             --jq '.[] | select(.draft == false) | .assets[] | select(.name | startswith("BurningDisk-Store-")) | .id' |
