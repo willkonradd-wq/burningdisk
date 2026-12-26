@@ -161,3 +161,25 @@ fun GameSystem.optionsFor(portrait: Boolean): List<CoreOption> =
     } else {
         options
     }
+
+
+/**
+ * Size of the picture sent to the TV, in pixels (always even, as video encoders need).
+ * The fastest setting sends the console's own resolution; the TV upscales it.
+ */
+fun GameSystem.castSize(q: com.burningdisk.app.data.CastQuality, portrait: Boolean): Pair<Int, Int> {
+    val a = aspect(portrait)
+    fun even(v: Float) = (kotlin.math.round(v / 2f) * 2).toInt().coerceAtLeast(2)
+    return if (q.maxWidth <= 0) {
+        val h = when (this) {
+            GameSystem.GB, GameSystem.GBC -> 144
+            GameSystem.GBA -> 160
+            GameSystem.NDS -> if (portrait) 384 else 192
+            else -> 240
+        }
+        even(h * a) to h
+    } else {
+        val w = kotlin.math.min(q.maxWidth.toFloat(), q.maxHeight * a)
+        even(w) to even(w / a)
+    }
+}

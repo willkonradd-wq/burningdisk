@@ -241,6 +241,7 @@ private fun Streaming(
         Spacer(Modifier.width(6.dp))
         CastCodec.entries.forEach { c -> Chip(c.label, c == codec) { onCodec(c) } }
     }
+    Muted("Tip: turn on Game Mode on the TV. It often cuts more delay than anything else.")
     Text(
         if (details) "Hide details ▴" else "Details ▾",
         color = Bd.Muted, fontSize = 12.sp,

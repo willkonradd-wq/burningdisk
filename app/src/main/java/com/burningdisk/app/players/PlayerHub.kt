@@ -124,6 +124,7 @@ class PlayerHub(
         synchronized(lock) {
             (conns.values + pending.values).forEach { it.close() }
             conns.clear(); pending.clear()
+            fastLane.closeAll()
             _players.value.forEach { release(it) }
         }
         _players.value = emptyList()
@@ -132,24 +133,49 @@ class PlayerHub(
 
     // ------------------------------------------------------------ joining
 
+    /** Button presses and pings from a friend's fast lane (see [FastLane]). */
+    private val fastLane = FastLane(context) { id, text, reply ->
+        val joined = synchronized(lock) { conns.containsKey(id) }
+        if (joined) quick(id, text, reply)
+    }
+
+    /** Controller state and latency pings; the same on the WebSocket and the fast lane. */
+    private fun quick(id: String?, text: String, reply: (String) -> Unit): Boolean {
+        when {
+            text.startsWith("i,") -> id?.let { applyInput(it, text) }
+            text.startsWith("q,") -> reply("Q," + text.substring(2))  // echo at once: the page times the round trip
+            text.startsWith("r,") -> {
+                val rtt = text.substring(2).toIntOrNull()
+                if (id != null && rtt != null) synchronized(lock) {
+                    _players.value.firstOrNull { it.id == id }?.let { setPlayer(it.copy(lagMs = rtt / 2)) }
+                }
+            }
+            text == "p" -> {}
+            else -> return false
+        }
+        return true
+    }
+
     private fun onSocket(conn: WebSocketConn) {
         var playerId: String? = null
         conn.onText = { text ->
-            if (text.startsWith("i,")) {
-                playerId?.let { applyInput(it, text) }
-            } else if (text.startsWith("q,")) {
-                conn.send("Q," + text.substring(2))  // echo at once: the page times the round trip
-            } else if (text.startsWith("r,")) {
-                val rtt = text.substring(2).toIntOrNull()
-                playerId?.let { id -> if (rtt != null) synchronized(lock) { _players.value.firstOrNull { it.id == id }?.let { setPlayer(it.copy(lagMs = rtt / 2)) } } }
-            } else if (text != "p") {
+            if (!quick(playerId, text) { conn.send(it) }) {
                 val msg = runCatching { JSONObject(text) }.getOrNull()
-                if (msg?.optString("t") == "hello") {
-                    val id = msg.optString("id").take(64).ifBlank { null }
-                    val name = msg.optString("name").take(16).ifBlank { "Player" }
-                    if (id != null) {
-                        playerId = id
-                        hello(id, name, conn)
+                when (msg?.optString("t")) {
+                    "hello" -> {
+                        val id = msg.optString("id").take(64).ifBlank { null }
+                        val name = msg.optString("name").take(16).ifBlank { "Player" }
+                        if (id != null) {
+                            playerId = id
+                            hello(id, name, conn)
+                        }
+                    }
+                    "rtc-offer" -> {
+                        // Only players the host has let in get a fast lane.
+                        val id = playerId
+                        val sdp = msg.optString("sdp")
+                        val allowed = id != null && synchronized(lock) { conns[id] === conn }
+                        if (allowed && sdp.length in 1..20_000) fastLane.offer(id!!, sdp) { conn.send(it) }
                     }
                 }
             }
@@ -201,6 +227,7 @@ class PlayerHub(
         val p = _players.value.firstOrNull { it.id == id } ?: return@synchronized
         release(p)
         _players.update { list -> list.filterNot { it.id == id } }
+        fastLane.close(id)
         conns.remove(id)?.let {
             it.send(JSONObject().put("t", "kicked").toString())
             it.close()
@@ -233,6 +260,7 @@ class PlayerHub(
         }
         if (conns[id] === conn) {
             conns.remove(id)
+            fastLane.close(id)
             _players.value.firstOrNull { it.id == id }?.let {
                 release(it)
                 setPlayer(it.copy(connected = false))  // keeps the slot for when they come back

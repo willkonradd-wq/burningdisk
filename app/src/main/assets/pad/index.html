@@ -135,6 +135,34 @@ const params = new URLSearchParams(location.search);
 const KEY = params.get('k') || '';
 const ID = localStorage.bdId || (localStorage.bdId = Math.random().toString(36).slice(2) + Date.now().toString(36));
 let ws = null, joined = false, retry = null, lastSent = '', heartbeat = null;
+// Fast lane: a WebRTC data channel that never waits for lost packets (the WebSocket is TCP
+// and does). Every message is the whole pad state, so a lost one is simply replaced by the next.
+let fastPc = null, fast = null;
+function lane() { return fast && fast.readyState === 'open' ? fast : (ws && ws.readyState === 1 ? ws : null); }
+function closeFast() { try { if (fastPc) fastPc.close(); } catch (e) {} fastPc = null; fast = null; }
+async function openFast() {
+  closeFast();
+  if (!window.RTCPeerConnection) return;
+  try {
+    const pc = new RTCPeerConnection({ iceServers: [] });  // local network only
+    fastPc = pc;
+    const dc = pc.createDataChannel('in', { ordered: false, maxRetransmits: 0 });
+    dc.onopen = () => { if (fastPc === pc) { fast = dc; lastSent = ''; update(); } };
+    dc.onclose = () => { if (fast === dc) fast = null; };
+    dc.onmessage = (e) => onFast(e.data);
+    pc.onconnectionstatechange = () => { if (/failed|closed/.test(pc.connectionState) && fastPc === pc) fast = null; };
+    await pc.setLocalDescription(await pc.createOffer());
+    // Send the offer with our candidates in it (one message, no trickle); 1.5 s is plenty on a LAN.
+    await new Promise((r) => { if (pc.iceGatheringState === 'complete') return r(); const t = setTimeout(r, 1500); pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }; });
+    if (fastPc === pc && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'rtc-offer', sdp: pc.localDescription.sdp }));
+  } catch (e) { closeFast(); }
+}
+function onFast(data) {
+  if (typeof data === 'string' && data.startsWith('Q,')) {
+    const rtt = performance.now() - Number(data.slice(2));
+    const l = lane(); if (l && rtt >= 0 && rtt < 5000) l.send('r,' + Math.round(rtt));
+  }
+}
 
 function show(which) {
   for (const s of ['join', 'wait', 'pad']) $(s).classList.toggle('hidden', s !== which);
@@ -158,6 +186,7 @@ function connect() {
     onMessage(JSON.parse(e.data));
   };
   ws.onclose = () => {
+    closeFast();
     if (joined) { $('badge').classList.add('lost'); $('who').textContent = 'Reconnecting…'; }
     scheduleRetry();
   };
@@ -174,11 +203,13 @@ function onMessage(m) {
       $('badge').classList.remove('lost');
       show('pad');
       keepAwake();
+      if (!fast) openFast();
       break;
     case 'full': joined = false; waiting('Game is full', 'All player spots are taken. You will join when one frees up.'); break;
     case 'single': joined = false; waiting('Single-player game', `${m.game || 'This game'} only has one player. Ask the host to start a multiplayer game.`); break;
-    case 'denied': joined = false; ws.onclose = null; ws.close(); waiting('Not this time', 'The host declined. Refresh to ask again.'); break;
-    case 'kicked': joined = false; ws.onclose = null; ws.close(); waiting('Removed from the game', 'Refresh to ask to join again.'); break;
+    case 'denied': joined = false; closeFast(); ws.onclose = null; ws.close(); waiting('Not this time', 'The host declined. Refresh to ask again.'); break;
+    case 'kicked': joined = false; closeFast(); ws.onclose = null; ws.close(); waiting('Removed from the game', 'Refresh to ask to join again.'); break;
+    case 'rtc-answer': if (fastPc) fastPc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => closeFast()); break;
     case 'rumble': if (navigator.vibrate) navigator.vibrate(m.ms || 60); break;
   }
 }
@@ -315,8 +346,9 @@ function update() {
 }
 
 function send(msg) {
-  if (msg === lastSent || !ws || ws.readyState !== 1) return;
-  ws.send(msg);
+  const l = lane();
+  if (msg === lastSent || !l) return;
+  l.send(msg);
   lastSent = msg;
 }
 
@@ -342,7 +374,8 @@ if (!document.documentElement.requestFullscreen) $('fs').textContent = 'Full scr
 // (a dozing radio adds random delay to the next one), and they're how the host
 // notices a phone that vanished.
 heartbeat = setInterval(() => { if (ws && ws.readyState === 1 && joined) ws.send('p'); }, 100);
-setInterval(() => { if (ws && ws.readyState === 1 && joined) ws.send('q,' + performance.now().toFixed(1)); }, 3000);
+// Latency ping over whichever lane the buttons use, so the host shows the real delay.
+setInterval(() => { const l = lane(); if (l && joined) l.send('q,' + performance.now().toFixed(1)); }, 3000);
 setInterval(() => { if (ws && ws.readyState === 1 && !joined) ws.send('p'); }, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && joined) { lastSent = ''; update(); } });
 

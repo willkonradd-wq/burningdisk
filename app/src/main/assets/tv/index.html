@@ -11,6 +11,9 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: "Roboto", "Helvetica Neue", Arial, sans-serif; color: #fff; }
   #game { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: none; }
   body.live #game { display: block; }
+  /* Pixel-perfect streams arrive at the console's own size: keep the pixels sharp when scaling up. */
+  #game.pixel { image-rendering: pixelated; }
+  #gm { font-size: 20px; color: #ffb347; }
   body.live #idle { display: none; }
 
   #idle {
@@ -37,6 +40,7 @@
     <div id="code" style="font-size:120px;font-weight:800;letter-spacing:18px;color:#ffb347;font-family:monospace">····</div>
     <div id="status">Connecting to your phone…</div>
     <div id="tip">On your phone, tap <b>Connect</b> next to this code in the Cast to TV panel. Check the code matches so only your phone can send the picture.</div>
+    <div id="gm">For the quickest controls, turn on <b>Game Mode</b> in your TV's picture settings.</div>
   </div>
   <video id="game" autoplay muted playsinline disablepictureinpicture></video>
   <div id="stats"></div>
@@ -46,6 +50,7 @@
 const NS = 'urn:x-cast:com.burningdisk.screen';
 const RID = Math.random().toString(36).slice(2, 10);  // this copy of the page
 const video = document.getElementById('game');
+video.addEventListener('resize', () => video.classList.toggle('pixel', video.videoHeight > 0 && video.videoHeight <= 400));
 const statusEl = document.getElementById('status');
 const statsEl = document.getElementById('stats');
 
