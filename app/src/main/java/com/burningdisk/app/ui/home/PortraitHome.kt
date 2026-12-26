@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -117,6 +118,8 @@ fun PortraitHome(
                 state = pager,
                 contentPadding = PaddingValues(horizontal = side),
                 pageSpacing = 14.dp,
+                // A short, gentle flick is enough to move to the next game.
+                flingBehavior = PagerDefaults.flingBehavior(state = pager, snapPositionalThreshold = 0.25f),
                 modifier = Modifier.fillMaxWidth(),
             ) { page ->
                 // Cards shrink and fade as they slide away from the centre.

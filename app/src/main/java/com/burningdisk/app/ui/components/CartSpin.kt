@@ -6,7 +6,6 @@ import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.abs
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -68,7 +70,7 @@ class CartSpin internal constructor(private val scope: CoroutineScope) {
 
     private fun nearestTurn(v: Float) = (v / 360f).roundToInt() * 360f
 
-    private companion object { const val DEGREES_PER_PX = 0.45f }
+    private companion object { const val DEGREES_PER_PX = 0.4f }
 }
 
 @Composable
@@ -81,8 +83,22 @@ fun Modifier.cartSpin(spin: CartSpin): Modifier = pointerInput(spin) {
     val velocity = VelocityTracker()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        // Only an up/down (or diagonal) start grabs the cartridge; a sideways one is left for the shelf.
-        val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+        // Decide once the finger has moved a touch: only a clearly up/down swipe (steeper
+        // than about 50 degrees) grabs the cartridge. Anything flatter, even a sloppy
+        // diagonal, is left to the shelf so it changes game.
+        val slop = viewConfiguration.touchSlop
+        var total = Offset.Zero
+        var start: PointerInputChange? = null
+        while (start == null) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+            if (!change.pressed || change.isConsumed) return@awaitEachGesture
+            total += change.positionChange()
+            if (total.getDistance() > slop) {
+                if (abs(total.y) > abs(total.x) * 1.2f) { change.consume(); start = change }
+                else return@awaitEachGesture
+            }
+        }
         spin.grab()
         velocity.resetTracking()
         velocity.addPosition(start.uptimeMillis, start.position)

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.burningdisk.app.data.Game
@@ -111,7 +112,8 @@ fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, pi
             }
         }
         Box(Modifier.size(w, h).drawWithContent { back.record { this@drawWithContent.drawContent() } }) {
-            Canvas(Modifier.fillMaxSize()) { drawCartBody(spec, back = true) }
+            // Drawn mirrored, so seen from behind the cut corners land on the right side.
+            Canvas(Modifier.fillMaxSize()) { scale(-1f, 1f) { drawCartBody(spec, back = true) } }
         }
 
         Canvas(Modifier.fillMaxSize()) {
@@ -141,12 +143,16 @@ private fun DrawScope.drawCart3D(spec: CartSpec, front: GraphicsLayer, back: Gra
     // Corners as seen from outside each face: top-left, top-right, bottom-right, bottom-left.
     val frontQ = listOf(rot(-hw, -hh, -hd), rot(hw, -hh, -hd), rot(hw, hh, -hd), rot(-hw, hh, -hd))
     val backQ = listOf(rot(hw, -hh, hd), rot(-hw, -hh, hd), rot(-hw, hh, hd), rot(hw, hh, hd))
-    val sides = listOf(
-        listOf(rot(hw, -hh, -hd), rot(hw, -hh, hd), rot(hw, hh, hd), rot(hw, hh, -hd)) to rot(1f, 0f, 0f),   // right
-        listOf(rot(-hw, -hh, hd), rot(-hw, -hh, -hd), rot(-hw, hh, -hd), rot(-hw, hh, hd)) to rot(-1f, 0f, 0f), // left
-        listOf(rot(-hw, -hh, hd), rot(hw, -hh, hd), rot(hw, -hh, -hd), rot(-hw, -hh, -hd)) to rot(0f, -1f, 0f), // top
-        listOf(rot(-hw, hh, -hd), rot(hw, hh, -hd), rot(hw, hh, hd), rot(-hw, hh, hd)) to rot(0f, 1f, 0f),     // bottom
-    )
+    // Side walls: one strip per edge of the silhouette, so cut and rounded corners
+    // get matching bevelled edges. Each wall's outward normal comes from its edge.
+    val outlinePts = outlinePoints(spec, w, h).map { Offset(it.x - hw, it.y - hh) }
+    val sides = outlinePts.indices.map { i ->
+        val p0 = outlinePts[i]
+        val p1 = outlinePts[(i + 1) % outlinePts.size]
+        val ex = p1.x - p0.x; val ey = p1.y - p0.y
+        val len = kotlin.math.sqrt(ex * ex + ey * ey).coerceAtLeast(0.0001f)
+        listOf(rot(p0.x, p0.y, -hd), rot(p1.x, p1.y, -hd), rot(p1.x, p1.y, hd), rot(p0.x, p0.y, hd)) to rot(ey / len, -ex / len, 0f)
+    }.filter { (q, _) -> q[0] != q[1] }
     // Light from the top left, slightly in front.
     val lx = -0.45f; val ly = -0.6f; val lz = -0.66f
     fun lit(n: V3) = (n.x * lx + n.y * ly + n.z * lz).coerceIn(0f, 1f)
@@ -159,13 +165,13 @@ private fun DrawScope.drawCart3D(spec: CartSpec, front: GraphicsLayer, back: Gra
         size = Size(w * 1.1f, h * 0.18f),
     )
 
-    for ((quad, n) in sides) {
-        if (!facing(n)) continue
+    for ((quad, n) in sides.filter { facing(it.second) }.sortedByDescending { (q, _) -> q.sumOf { it.z.toDouble() } }) {
         val p = quad.map(::proj)
         val path = Path().apply { moveTo(p[0].x, p[0].y); p.drop(1).forEach { lineTo(it.x, it.y) }; close() }
         val shade = 0.28f + 0.5f * lit(n)
-        drawPath(path, lerpColor(Color.Black, spec.body, shade))
-        drawPath(path, Color.White.copy(alpha = 0.06f), style = Stroke(width = 1.2f))
+        val c = lerpColor(Color.Black, spec.body, shade)
+        drawPath(path, c)
+        drawPath(path, c, style = Stroke(width = 1.5f))   // seal hairline gaps between strips
     }
 
     val frontN = rot(0f, 0f, -1f)
@@ -182,7 +188,7 @@ private fun DrawScope.drawCart3D(spec: CartSpec, front: GraphicsLayer, back: Gra
     canvas.concat(m)
     drawLayer(layer)
     // Light the face: darker as it turns away, with a gloss that slides across it.
-    drawRect(Color.Black.copy(alpha = (1f - (0.55f + 0.45f * lit(n))) * 0.8f), size = Size(w, h))
+    drawPath(outline(spec, Size(w, h)), Color.Black.copy(alpha = (1f - (0.55f + 0.45f * lit(n))) * 0.8f))
     val shift = (yawDeg / 40f).coerceIn(-1.2f, 1.2f)
     val gx = w * (0.35f - shift * 0.35f)
     drawPath(
@@ -194,6 +200,44 @@ private fun DrawScope.drawCart3D(spec: CartSpec, front: GraphicsLayer, back: Gra
         ),
     )
     canvas.restore()
+}
+
+/**
+ * The cart's silhouette as a closed list of points (clockwise from the top left),
+ * with rounded corners broken into short steps. The front, back and the 3D side
+ * walls are all built from these same points, so the edges follow every cut corner.
+ */
+private fun outlinePoints(spec: CartSpec, w: Float, h: Float): List<Offset> {
+    val r = spec.corner * w
+    val cr = spec.cutTopRight * w
+    val cl = spec.cutTopLeft * w
+    val ti = spec.topInset * w
+    val pts = ArrayList<Offset>()
+    fun arc(cx: Float, cy: Float, from: Double) {
+        if (r <= 0.5f) { pts += Offset(cx + r * kotlin.math.cos(from + Math.PI / 4).toFloat() * 1.41f, cy + r * kotlin.math.sin(from + Math.PI / 4).toFloat() * 1.41f); return }
+        for (k in 0..5) {
+            val a = from + k / 5.0 * Math.PI / 2
+            pts += Offset(cx + r * kotlin.math.cos(a).toFloat(), cy + r * kotlin.math.sin(a).toFloat())
+        }
+    }
+    val shaped = cr > 0f || cl > 0f || ti > 0f
+    if (!shaped) {
+        arc(w - r, r, -Math.PI / 2)        // top right
+        arc(w - r, h - r, 0.0)             // bottom right
+        arc(r, h - r, Math.PI / 2)         // bottom left
+        arc(r, r, Math.PI)                 // top left
+        return pts
+    }
+    // Same shape as the outline path: straight cuts and N64 shoulders, rounded bottom.
+    pts += Offset(ti + cl, 0f)
+    pts += Offset(w - ti - cr, 0f)
+    if (cr > 0f || ti > 0f) pts += Offset(w - ti, cr)
+    if (ti > 0f) pts += Offset(w, h * 0.18f)
+    arc(w - r, h - r, 0.0)
+    arc(r, h - r, Math.PI / 2)
+    if (ti > 0f) pts += Offset(0f, h * 0.18f)
+    if (cl > 0f || ti > 0f) pts += Offset(ti, cl)
+    return pts
 }
 
 private fun outline(spec: CartSpec, s: Size): Path {
