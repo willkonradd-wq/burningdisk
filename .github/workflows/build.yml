@@ -18,11 +18,14 @@ env:
   # Prebuilt libretro cores from Lemuroid's core repo, pinned for repeatable builds.
   CORES_REPO: https://github.com/Swordfish90/LemuroidCores
   CORES_COMMIT: fee2e824525daa22bcf318f96127fe43fa8a15ad
-  CORES: mgba gambatte fceumm mupen64plus_next_gles3 desmume pcsx_rearmed
+  CORES: mupen64plus_next_gles3 pcsx_rearmed
   # Snes9x is non-commercial, so it only goes into the friends ("full") edition.
   FULL_ONLY_CORES: snes9x
-  # bsnes (GPLv3) comes from libretro's build server for both editions.
-  BSNES_URL: https://buildbot.libretro.com/nightly/android/latest/arm64-v8a/bsnes_libretro_android.so.zip
+  # These come from libretro's build server (current Android toolchain), for both editions.
+  # The Lemuroid copies of mgba/gambatte/fceumm/desmume were built in 2020 with NDK r21,
+  # which Google Play flags for a 16 KB page-size bug.
+  BUILDBOT: https://buildbot.libretro.com/nightly/android/latest/arm64-v8a
+  BUILDBOT_CORES: bsnes mgba gambatte fceumm desmume
 
 jobs:
   build:
@@ -52,10 +55,24 @@ jobs:
           for c in $FULL_ONLY_CORES; do cp lemuroid_core_$c/src/main/jniLibs/arm64-v8a/*.so ../app/src/full/jniLibs/arm64-v8a/; done
           cd ..
           # Android only installs native libraries named lib*.so.
-          curl -fsSL "$BSNES_URL" -o bsnes.zip
-          unzip -o -q bsnes.zip -d bsnes
-          mv bsnes/bsnes_libretro_android.so app/src/main/jniLibs/arm64-v8a/libbsnes_libretro_android.so
-          sha256sum app/src/main/jniLibs/arm64-v8a/libbsnes_libretro_android.so
+          for c in $BUILDBOT_CORES; do
+            curl -fsSL --retry 3 "$BUILDBOT/${c}_libretro_android.so.zip" -o "$c.zip"
+            unzip -o -q "$c.zip" -d "bb_$c"
+            mv "bb_$c/${c}_libretro_android.so" "app/src/main/jniLibs/arm64-v8a/lib${c}_libretro_android.so"
+          done
+          sha256sum app/src/main/jniLibs/arm64-v8a/*.so
+          # Google Play needs 16 KB-aligned native code: fail the build if any core isn't.
+          python3 - <<'PY'
+          import glob, struct, sys
+          bad = []
+          for f in glob.glob('app/src/*/jniLibs/arm64-v8a/*.so'):
+              d = open(f, 'rb').read()
+              off = struct.unpack_from('<Q', d, 0x20)[0]; size, n = struct.unpack_from('<HH', d, 0x36)
+              al = [struct.unpack_from('<Q', d, off + k * size + 0x30)[0] for k in range(n) if struct.unpack_from('<I', d, off + k * size)[0] == 1]
+              if min(al) < 16384: bad.append(f)
+          print('16 KB alignment:', 'all ok' if not bad else 'NOT aligned: ' + ', '.join(bad))
+          sys.exit(1 if bad else 0)
+          PY
           ls -la app/src/main/jniLibs/arm64-v8a app/src/full/jniLibs/arm64-v8a
 
       - name: Use the Play upload key (if the secrets are set)

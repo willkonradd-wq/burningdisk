@@ -18,6 +18,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -251,6 +252,8 @@ class GameActivity : ComponentActivity() {
     private fun isPortrait() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Draw behind the system bars on every Android version (Android 15 does this by default).
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         library = Library.get(this)
         settings = SettingsStore.get(this).state.value

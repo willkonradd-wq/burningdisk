@@ -66,6 +66,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     private companion object {
         const val TAG = "TvCast"
         const val NAMESPACE = "urn:x-cast:com.burningdisk.screen"
+        const val SLOW_DECODE_MS = 30.0
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -139,6 +140,10 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     // Latest numbers from the TV and from our own encoder.
     private var tvJitterMs: Double? = null
     private var tvDecodeMs: Double? = null
+    // Some TV browsers start a stream on a slow decoder (60 ms a frame) and stay there until
+    // reconnected; reconnecting fixed it every time in testing, so we do it for the user.
+    private var slowSamples = 0
+    private var autoRestarts = 0
     private var tvFps: Int? = null
     private var tvSize: String? = null
     private var rttMs: Double? = null
@@ -342,6 +347,15 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
                 tvDecodeMs = json.optDouble("decodeMs").takeIf { !it.isNaN() }
                 tvSize = json.optString("size").ifBlank { null }
                 publishNumbers()
+                val decode = tvDecodeMs
+                slowSamples = if (decode != null && decode > SLOW_DECODE_MS) slowSamples + 1 else 0
+                if (slowSamples >= 3 && autoRestarts < 2) {
+                    autoRestarts++
+                    slowSamples = 0
+                    Log.i(TAG, "TV decoding slowly (${decode?.roundToInt()} ms): restarting the stream")
+                    setPhase(CastPhase.CONNECTING, "Speeding up the TV picture…")
+                    restartVideo()
+                }
             }
             // The page reloaded on the TV (or opened late): start again.
             "ready" -> {
@@ -533,6 +547,7 @@ internal class CastTvCaster(private val context: Context, private val appId: Str
     }
 
     private fun teardown() {
+        autoRestarts = 0; slowSamples = 0
         closePeer()
         runCatching { session?.removeMessageReceivedCallbacks(NAMESPACE) }
         session = null
