@@ -1,5 +1,15 @@
 package com.burningdisk.app.ui.home
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material.icons.filled.HideImage
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import com.burningdisk.app.data.discImportTip
 import com.burningdisk.app.data.supportedSystemsText
 import com.burningdisk.app.data.longLabel
@@ -135,9 +145,13 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    val games = remember(data.games) {
-        data.games.sortedWith(compareByDescending<Game> { it.lastPlayedAt }.thenByDescending { it.addedAt })
+    val settingsStore = remember { SettingsStore.get(context) }
+    val settings by settingsStore.state.collectAsState()
+    // The shelf, in the order and with the consoles picked in the Library panel.
+    val games = remember(data.games, settings.librarySort, settings.libraryConsoles) {
+        organize(data.games, settings.librarySort, settings.libraryConsoles)
     }
+    var libraryPanel by remember { mutableStateOf(false) }
     // Index 0 is the "Add games" tile; games start at 1.
     var focused by remember { mutableIntStateOf(if (data.games.isEmpty()) 0 else 1) }
     if (focused > games.size) focused = games.size
@@ -183,7 +197,6 @@ fun HomeScreen(
     var homeMenu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
 
-    val settings by remember { SettingsStore.get(context) }.state.collectAsState()
     val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
     // Portrait shelf: one page per game, then "Add games". Kept in step with [focused].
@@ -228,6 +241,9 @@ fun HomeScreen(
         if (portrait) {
             PortraitHome(
                 games = games,
+                total = data.games.size,
+                filtered = settings.libraryConsoles.isNotEmpty(),
+                onLibrary = { libraryPanel = true },
                 pager = pager,
                 topBar = { TopBar({ homeMenu = true }, showClock = settings.showClock) },
                 onPlay = play,
@@ -244,7 +260,9 @@ fun HomeScreen(
                 .padding(horizontal = 28.dp, vertical = 14.dp),
         ) {
             TopBar({ homeMenu = true }, showClock = settings.showClock)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
+            LibraryHeader(games.size, data.games.size, settings.libraryConsoles.isNotEmpty(), settings.librarySort.label) { libraryPanel = true }
+            Spacer(Modifier.height(8.dp))
 
             // ------------------------------------------------ the tile row
             LazyRow(
@@ -320,6 +338,17 @@ fun HomeScreen(
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+
+        if (libraryPanel) {
+            LibraryPanel(
+                all = data.games,
+                sort = settings.librarySort,
+                consoles = settings.libraryConsoles,
+                onSort = { v -> settingsStore.update { it.copy(librarySort = v) }; focused = if (games.isEmpty()) 0 else 1 },
+                onConsoles = { v -> settingsStore.update { it.copy(libraryConsoles = v) }; focused = 1 },
+                onDismiss = { libraryPanel = false },
+            )
+        }
 
         // The home menu: same tile grid as the in-game pause menu.
         if (homeMenu) {
@@ -518,6 +547,10 @@ private fun ActivityCard(game: Game) {
     }
 }
 
+/**
+ * The "…" menu next to Start, styled like Settings: a header with Save, then titled
+ * panels for the details, box art and removing the game.
+ */
 @Composable
 private fun GameOptionsDialog(
     game: Game,
@@ -535,48 +568,128 @@ private fun GameOptionsDialog(
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onCover(uri)
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (confirmDelete) "Delete ${game.title}?" else "Game options") },
-        text = {
-            if (confirmDelete) {
-                Text("This removes the game, its save file and save states from BurningDisk.")
-            } else {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
-                    OutlinedTextField(description, { description = it }, label = { Text("Description") }, minLines = 2, maxLines = 5)
-                    OutlinedTextField(tags, { tags = it }, label = { Text("Tags (comma separated)") })
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GameArt(game.title, game.system, game.isHack, Modifier.size(56.dp), coverPath = game.coverPath)
-                        TextButton(onClick = {
-                            coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }) { Text(if (game.coverPath == null) "Set box art" else "Change box art") }
-                        if (game.coverPath != null) TextButton(onClick = onRemoveCover) { Text("Remove") }
-                        else if (!storeEdition) TextButton(onClick = onFindCover) { Text("Find online") }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete", color = Bd.Flame) }
-            else TextButton(onClick = {
-                onSave(
-                    game.copy(
-                        title = title.trim().ifEmpty { game.title },
-                        tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
-                        description = description.trim().ifEmpty { null },
-                    ),
-                )
-            }) { Text("Save") }
-        },
-        dismissButton = {
-            if (confirmDelete) TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
-            else TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = Bd.Flame) }
-        },
+    fun save() = onSave(
+        game.copy(
+            title = title.trim().ifEmpty { game.title },
+            tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+            description = description.trim().ifEmpty { null },
+        ),
     )
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = Bd.Flame,
+        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+        focusedLabelColor = Bd.Flame,
+        unfocusedLabelColor = Bd.Muted,
+        cursorColor = Bd.Flame,
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+    )
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier
+                .padding(16.dp)
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Bd.Night)
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(14.dp),
+        ) {
+            // Cancel on the left, the title in the middle, Save on the right.
+            Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Row(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { if (confirmDelete) confirmDelete = false else onDismiss() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Close, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Cancel", color = Color.White, fontSize = 15.sp)
+                }
+                Column(
+                    Modifier.align(Alignment.Center).padding(horizontal = 96.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("Game options", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(game.title, color = Bd.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (!confirmDelete) Text(
+                    "Save", color = Bd.Flame, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { save() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+
+            if (confirmDelete) {
+                Panel("Delete game") {
+                    Text("Delete ${game.title}?", color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                    Text("This removes the game, its save file and save states from BurningDisk.", color = Bd.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                    OptionRow(Icons.Filled.DeleteForever, "Delete for good", null, danger = true, onClick = onDelete)
+                    OptionRow(Icons.Filled.Close, "Keep it", null, onClick = { confirmDelete = false })
+                }
+                return@Column
+            }
+
+            Panel("Details") {
+                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(description, { description = it }, label = { Text("Description") }, minLines = 2, maxLines = 5, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(tags, { tags = it }, label = { Text("Tags (comma separated)") }, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+            }
+
+            Panel("Box art") {
+                Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GameArt(game.title, game.system, game.isHack, Modifier.size(64.dp), coverPath = game.coverPath)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        if (game.coverPath == null) "No box art yet" else "Using your box art",
+                        color = Bd.Muted, fontSize = 12.sp,
+                    )
+                }
+                OptionRow(Icons.Filled.Image, if (game.coverPath == null) "Set box art" else "Change box art", "Pick a picture from your phone") {
+                    coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (game.coverPath != null) OptionRow(Icons.Filled.HideImage, "Remove box art", null, onClick = onRemoveCover)
+                else if (!storeEdition) OptionRow(Icons.Filled.TravelExplore, "Find online", "From the free libretro thumbnails library", onClick = onFindCover)
+            }
+
+            Panel("Manage") {
+                OptionRow(Icons.Filled.Delete, "Delete game", "Removes it and its saves", danger = true) { confirmDelete = true }
+            }
+        }
+    }
+}
+
+/** A tappable row like the category rows in Settings: icon, label, optional hint. */
+@Composable
+private fun OptionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, hint: String?, danger: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Bd.Flame, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = if (danger) Bd.Flame else Color.White, fontSize = 15.sp, fontWeight = if (danger) FontWeight.SemiBold else FontWeight.Normal)
+            if (hint != null) Text(hint, color = Bd.Muted, fontSize = 12.sp)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Bd.Muted, modifier = Modifier.size(20.dp))
+    }
 }
 
 internal fun formatPlayTime(seconds: Long): String = when {

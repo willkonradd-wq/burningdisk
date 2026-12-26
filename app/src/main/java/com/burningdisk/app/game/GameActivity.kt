@@ -18,6 +18,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -131,7 +132,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class GameActivity : ComponentActivity() {
+open class GameActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_GAME_ID = "game_id"
@@ -140,6 +141,8 @@ class GameActivity : ComponentActivity() {
 
     private lateinit var library: Library
     private lateinit var settings: AppSettings
+    /** Press feel and rumble for this console. */
+    private val gameHaptics by lazy { GameHaptics(this, game.system) }
     private lateinit var game: Game
     private lateinit var retroView: GLRetroView
     private var resumedAt = 0L
@@ -249,6 +252,8 @@ class GameActivity : ComponentActivity() {
     private fun isPortrait() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Draw behind the system bars on every Android version (Android 15 does this by default).
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         library = Library.get(this)
         settings = SettingsStore.get(this).state.value
@@ -295,6 +300,16 @@ class GameActivity : ComponentActivity() {
             audioEnabled = !gameMuted
         }
         lifecycle.addObserver(retroView)
+        // The game's rumble: player 1's goes to this phone, players 2+ to their own phones.
+        lifecycleScope.launch {
+            retroView.getRumbleEvents().collect { e ->
+                if (e.port == 0) {
+                    if (settings.rumble) gameHaptics.rumble(e.strengthWeak, e.strengthStrong)
+                } else if (settings.rumble) {
+                    hub?.rumble(slot = e.port + 1, weak = e.strengthWeak, strong = e.strengthStrong)
+                }
+            }
+        }
         caster = createTvCaster(this, settings.castAppId)?.also {
             it.attach(retroView)
             it.setTvStats(settings.castShowStats)
@@ -475,7 +490,10 @@ class GameActivity : ComponentActivity() {
                 val d = LocalDensity.current
                 CompositionLocalProvider(
                     LocalDensity provides Density(d.density * settings.padScale, d.fontScale),
-                    LocalPadLook provides PadLook(settings.padOpacity, settings.haptics),
+                    LocalPadLook provides PadLook(
+                        settings.padOpacity, settings.haptics,
+                        gameHaptics.also { it.strength = settings.vibrationStrength },
+                    ),
                     LocalPadSkin provides skin,
                 ) {
                     TouchPad(
@@ -685,10 +703,23 @@ class GameActivity : ComponentActivity() {
 
     // ------------------------------------------------------------ saving
 
-    private fun resumeFile(): File = File(library.statesDir, "${game.id}.resume.state")
+    /**
+     * The resume point is tied to the exact emulator that made it (name + size of the core
+     * file): a state from an older core, or from the DS core's broken fast mode, loads as a
+     * black screen with sound. When the core changes, old resume points are simply ignored.
+     */
+    private fun resumeFile(): File {
+        val lib = game.system.coreFor(settings.snesCore)
+        val size = runCatching { File(applicationInfo.nativeLibraryDir, lib).length() }.getOrDefault(0L)
+        return File(library.statesDir, "${game.id}.${lib.removeSuffix(".so")}-$size.resume.state")
+    }
+
+    private val resumeSupported get() = true
 
     private fun maybeResume() {
-        if (!settings.resumeWhereLeft) return
+        // Clear the old untagged resume point (it may come from a previous core).
+        runCatching { File(library.statesDir, "${game.id}.resume.state").delete() }
+        if (!settings.resumeWhereLeft || !resumeSupported) return
         val file = resumeFile()
         if (!file.exists()) return
         lifecycleScope.launch {
@@ -728,7 +759,7 @@ class GameActivity : ComponentActivity() {
             val bytes = retroView.serializeSRAM()
             if (bytes.isNotEmpty()) library.sramFile(game.id).writeBytes(bytes)
         }
-        if (includeResumeState && settings.resumeWhereLeft) {
+        if (includeResumeState && settings.resumeWhereLeft && resumeSupported) {
             runCatching { resumeFile().writeBytes(retroView.serializeState()) }
         }
     }
@@ -747,6 +778,7 @@ class GameActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (::game.isInitialized) gameHaptics.stop()
         if (::game.isInitialized && resumedAt > 0) {
             val seconds = (SystemClock.elapsedRealtime() - resumedAt) / 1000
             val id = game.id

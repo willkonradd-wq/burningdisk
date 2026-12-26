@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -216,9 +217,22 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Hint("Match console picks a look for each system, like a grey handheld body or coloured 16-bit buttons. The skin also fills the space around the game.")
                     SliderRow("Opacity", s.padOpacity, 0.2f..1f, "${(s.padOpacity * 100).toInt()}%") { v -> set { it.copy(padOpacity = v) } }
                     SliderRow("Size", s.padScale, 0.8f..1.3f, "${(s.padScale * 100).toInt()}%") { v -> set { it.copy(padScale = v) } }
-                    Toggle("Vibrate on press", null, s.haptics) { v -> set { it.copy(haptics = v) } }
+                    Toggle("Vibrate on press", "Each console has its own feel: a crisp click, a soft bump or a deep thud.", s.haptics) { v -> set { it.copy(haptics = v) } }
+                    Toggle("Game rumble", "Rumble Pak and two-motor pad games shake your phone, and friends' Android phones too.", s.rumble) { v -> set { it.copy(rumble = v) } }
+                    SliderRow("Vibration strength", s.vibrationStrength, 0.2f..1f, "${(s.vibrationStrength * 100).toInt()}%") { v -> set { it.copy(vibrationStrength = v) } }
                     Toggle("Hide when a controller is used", "The touch pad disappears as soon as you press a button on a Bluetooth controller.", s.autoHidePad) { v ->
                         set { it.copy(autoHidePad = v) }
+                    }
+                }
+
+                Section("About") {
+                    Label("BurningDisk ${version ?: ""}")
+                    Hint("BurningDisk is free software under the GPL-3.0. Its full source, and the source of every emulator inside it, is public at the links below.")
+                    openSource.forEach { (name, licence, url) ->
+                        Column {
+                            Text("$name · $licence", color = Color.White, fontSize = 14.sp)
+                            Hint(url)
+                        }
                     }
                 }
 
@@ -317,6 +331,23 @@ private val categories: List<SettingsCategory> get() = buildList {
     add(SettingsCategory("Audio", "Sound and volume", Icons.Filled.VolumeUp))
     add(SettingsCategory("Home background", "Theme, motion, clock", Icons.Filled.Wallpaper))
     if (!storeEdition) add(SettingsCategory("Box art", "Covers from the web", Icons.Filled.Image))
+    add(SettingsCategory("About", "Version and licences", Icons.Filled.Info))
+}
+
+/** Open-source parts inside the app, with their licence and where the source lives. */
+private val openSource: List<Triple<String, String, String>> get() = buildList {
+    add(Triple("BurningDisk", "GPL-3.0", "github.com/willkonradd-wq/burningdisk"))
+    add(Triple("LibretroDroid", "GPL-3.0", "github.com/Swordfish90/LibretroDroid"))
+    add(Triple("bsnes", "GPL-3.0", "github.com/libretro/bsnes-libretro"))
+    add(Triple("mGBA", "MPL-2.0", "github.com/libretro/mgba"))
+    add(Triple("Gambatte", "GPL-2.0", "github.com/libretro/gambatte-libretro"))
+    add(Triple("FCEUmm", "GPL-2.0", "github.com/libretro/libretro-fceumm"))
+    add(Triple("DeSmuME", "GPL-2.0", "github.com/libretro/desmume"))
+    add(Triple("Mupen64Plus-Next", "GPL-2.0", "github.com/libretro/mupen64plus-libretro-nx"))
+    add(Triple("PCSX ReARMed", "GPL-2.0", "github.com/libretro/pcsx_rearmed"))
+    if (!storeEdition) add(Triple("Snes9x", "Non-commercial", "github.com/libretro/snes9x"))
+    add(Triple("WebRTC", "BSD-3-Clause", "webrtc.googlesource.com/src"))
+    add(Triple("AndroidX and Jetpack Compose", "Apache-2.0", "developer.android.com/jetpack/androidx"))
 }
 
 /** A big tile in the upright category grid, styled like the pause menu's tiles. */

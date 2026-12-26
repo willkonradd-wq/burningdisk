@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -50,10 +53,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +72,8 @@ import com.burningdisk.app.data.Game
 import com.burningdisk.app.data.blurb
 import com.burningdisk.app.data.storeEdition
 import com.burningdisk.app.ui.components.CartridgeArt
+import com.burningdisk.app.ui.components.cartSpin
+import com.burningdisk.app.ui.components.rememberCartSpin
 import com.burningdisk.app.ui.components.TagChip
 import com.burningdisk.app.ui.theme.Bd
 import java.text.DateFormat
@@ -75,6 +88,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun PortraitHome(
     games: List<Game>,
+    total: Int,
+    filtered: Boolean,
+    onLibrary: () -> Unit,
     pager: PagerState,
     topBar: @Composable () -> Unit,
     onPlay: (Game) -> Unit,
@@ -86,39 +102,38 @@ fun PortraitHome(
     val scope = rememberCoroutineScope()
     val current = games.getOrNull(pager.currentPage)
 
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+    // On most phones the details get a fixed height, so the cartridges stay the same size
+    // as you swipe between games with longer or shorter titles. Very short screens let the
+    // details size themselves so nothing is cut off.
+    val detailsHeight = if (maxHeight > 760.dp) 372.dp else null
     Column(
         Modifier
             .fillMaxSize()
-            .systemBarsPadding()
-            .verticalScroll(rememberScrollState())
+            // Everything fits on one screen (no scrolling): the cartridge shelf takes
+            // whatever height is left after the header and the game's details.
             .padding(vertical = 14.dp),
     ) {
         Box(Modifier.padding(horizontal = 16.dp)) { topBar() }
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.Bottom) {
-            Text("Library", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Light)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                if (games.size == 1) "1 game" else "${games.size} games",
-                color = Bd.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp),
-            )
-        }
+        Box(Modifier.padding(horizontal = 12.dp)) { LibraryHeader(games.size, total, filtered, null, onLibrary) }
         Spacer(Modifier.height(12.dp))
 
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val side = (maxWidth * 0.17f)
             HorizontalPager(
                 state = pager,
                 contentPadding = PaddingValues(horizontal = side),
                 pageSpacing = 14.dp,
-                modifier = Modifier.fillMaxWidth(),
+                // A short, gentle flick is enough to move to the next game.
+                flingBehavior = PagerDefaults.flingBehavior(state = pager, snapPositionalThreshold = 0.25f),
+                modifier = Modifier.fillMaxSize(),
             ) { page ->
                 // Cards shrink and fade as they slide away from the centre.
                 val signed = (pager.currentPage - page) + pager.currentPageOffsetFraction
                 val offset = signed.absoluteValue.coerceIn(0f, 1f)
                 val cardModifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.78f)
+                    .fillMaxSize()
                     .graphicsLayer {
                         val s = 1f - 0.12f * offset
                         scaleX = s
@@ -142,29 +157,36 @@ fun PortraitHome(
         }
 
         Spacer(Modifier.height(10.dp))
-        PageDots(count = games.size + 1, current = pager.currentPage, Modifier.align(Alignment.CenterHorizontally))
+        PageDots(count = games.size + 1, position = { pager.currentPage + pager.currentPageOffsetFraction }, Modifier.align(Alignment.CenterHorizontally)) { i ->
+            scope.launch { pager.animateScrollToPage(i) }
+        }
         Spacer(Modifier.height(14.dp))
 
         AnimatedContent(
             targetState = current,
             transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
             label = "details",
-            modifier = Modifier.padding(horizontal = 20.dp),
+            contentAlignment = Alignment.TopStart,
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .then(if (detailsHeight != null) Modifier.height(detailsHeight) else Modifier),
         ) { game ->
             if (game != null) {
-                GameDetails(game, onPlay = { onPlay(game) }, onOptions = { onOptions(game) })
+                GameDetails(game, fill = detailsHeight != null, onPlay = { onPlay(game) }, onOptions = { onOptions(game) })
             } else {
                 EmptyDetails(hasGames = games.isNotEmpty(), onImport, onPatch, onDiscover)
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(10.dp))
+    }
     }
 }
 
 /** The game as a 3D cartridge that turns as you swipe and sways when selected. */
 @Composable
 private fun GameCard(game: Game, modifier: Modifier, selected: Boolean, tilt: Float) {
-    Box(modifier) {
+    val spin = rememberCartSpin()
+    Box(if (selected) modifier.cartSpin(spin) else modifier) {
         // A soft glow under the selected cartridge.
         if (selected) {
             Box(
@@ -175,7 +197,7 @@ private fun GameCard(game: Game, modifier: Modifier, selected: Boolean, tilt: Fl
                     .background(Brush.radialGradient(listOf(Bd.Flame.copy(alpha = 0.45f), Color.Transparent))),
             )
         }
-        CartridgeArt(game, Modifier.fillMaxSize(), tilt = tilt, idle = selected)
+        CartridgeArt(game, Modifier.fillMaxSize(), tilt = tilt + spin.yaw.value, pitch = spin.pitch.value, idle = selected && !spin.active)
     }
 }
 
@@ -197,29 +219,102 @@ private fun AddCard(modifier: Modifier) {
 }
 
 @Composable
-private fun PageDots(count: Int, current: Int, modifier: Modifier) {
-    // With a big library, show a window of dots around the current card.
+private fun PageDots(count: Int, position: () -> Float, modifier: Modifier, onPick: (Int) -> Unit) {
+    // Follows your finger: the bright dot slides and stretches toward the next game
+    // while you drag, and with a big library the row scrolls smoothly underneath it.
+    // Each dot is a finger-sized target: tap one to jump to that game.
     val window = 9
-    val start = (current - window / 2).coerceIn(0, maxOf(0, count - window))
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (i in start until minOf(count, start + window)) {
-            val on = i == current
-            Box(
-                Modifier
-                    .size(width = if (on) 18.dp else 6.dp, height = 6.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) Color.White else Color.White.copy(alpha = 0.35f)),
-            )
+    val shown = minOf(count, window)
+    val spacing = 22.dp
+    Canvas(
+        modifier
+            .size(width = spacing * shown + 12.dp, height = 32.dp)
+            .pointerInput(count) {
+                detectTapGestures { tap ->
+                    val sp = spacing.toPx()
+                    val pos = position().coerceIn(0f, (count - 1).toFloat())
+                    val start = (pos - window / 2).coerceIn(0f, maxOf(0, count - window).toFloat())
+                    val left = 6.dp.toPx() + sp / 2
+                    val i = (start + (tap.x - left) / sp).roundToInt().coerceIn(0, count - 1)
+                    onPick(i)
+                }
+            },
+    ) {
+        val sp = spacing.toPx()
+        val dot = 7.dp.toPx()
+        val pos = position().coerceIn(0f, (count - 1).toFloat())
+        val start = (pos - window / 2).coerceIn(0f, maxOf(0, count - window).toFloat())
+        val left = 6.dp.toPx() + sp / 2
+        val cy = size.height / 2
+        fun x(i: Float) = left + (i - start) * sp
+        val first = kotlin.math.floor(start).toInt()
+        for (i in first..minOf(count - 1, first + window)) {
+            val cx = x(i.toFloat())
+            // Fade dots in and out at the edges as the row scrolls.
+            val edge = minOf(cx - 6.dp.toPx(), size.width - 6.dp.toPx() - cx) / (sp * 0.6f)
+            val a = edge.coerceIn(0f, 1f)
+            if (a <= 0f) continue
+            drawCircle(Color.White.copy(alpha = 0.35f * a), radius = dot / 2, center = Offset(cx, cy))
         }
+        // The active pill: its tail stays on the page you're leaving while the head
+        // reaches ahead, then the tail catches up ("worm" style).
+        val base = kotlin.math.floor(pos)
+        val f = pos - base
+        val head = base + (f * 2f).coerceAtMost(1f)
+        val tail = base + ((f - 0.5f) * 2f).coerceIn(0f, 1f)
+        val pill = 18.dp.toPx()
+        val x0 = x(tail) - pill / 2
+        val x1 = x(head) + pill / 2
+        drawRoundRect(
+            Color.White,
+            topLeft = Offset(x0 + (pill - dot) * 0f, cy - dot / 2),
+            size = Size(x1 - x0, dot),
+            cornerRadius = CornerRadius(dot / 2),
+        )
+    }
+}
+
+/** "Library · 12 games ▾": tap to sort and filter the shelf. Shared by both home layouts. */
+@Composable
+internal fun LibraryHeader(shown: Int, total: Int, filtered: Boolean, sortLabel: String?, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text("Library", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Light)
+        Icon(Icons.Filled.ExpandMore, "Sort and filter", tint = Color.White, modifier = Modifier.size(26.dp).padding(bottom = 2.dp))
+        Spacer(Modifier.width(8.dp))
+        val count = when {
+            filtered -> "$shown of $total games"
+            shown == 1 -> "1 game"
+            else -> "$shown games"
+        }
+        Text(
+            if (sortLabel != null) "$count · $sortLabel" else count,
+            color = if (filtered) Bd.Ember else Bd.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp),
+        )
     }
 }
 
 @Composable
-private fun GameDetails(game: Game, onPlay: () -> Unit, onOptions: () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(game.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun GameDetails(game: Game, fill: Boolean, onPlay: () -> Unit, onOptions: () -> Unit) {
+    // With a fixed-height details area, the spare room goes between the title and the
+    // description, so the description, stats and Start sit lower and fill the screen.
+    Column(if (fill) Modifier.fillMaxWidth().fillMaxHeight() else Modifier.fillMaxWidth()) {
+        // Title and console tag sit centred under the cartridge, in the space above the description.
+        if (fill) Spacer(Modifier.weight(1f))
+        Text(
+            game.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             ConsoleChip(game)
             if (game.isHack) {
                 Spacer(Modifier.width(8.dp))
@@ -235,10 +330,11 @@ private fun GameDetails(game: Game, onPlay: () -> Unit, onOptions: () -> Unit) {
         }
         if (game.isHack && game.baseGame != null) {
             Spacer(Modifier.height(6.dp))
-            Text("Built on ${game.baseGame}", color = Bd.Muted, fontSize = 12.sp)
+            Text("Built on ${game.baseGame}", color = Bd.Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(10.dp))
-        Text(game.blurb(), color = Bd.Text, fontSize = 15.sp, lineHeight = 21.sp)
+        if (fill) Spacer(Modifier.weight(1f))
+        Text(game.blurb(), color = Bd.Text, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(14.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -312,7 +408,7 @@ private fun EmptyDetails(hasGames: Boolean, onImport: () -> Unit, onPatch: () ->
         Spacer(Modifier.height(8.dp))
         Text(
             "Import your own ROMs, or add a clean base ROM and patch a hack onto it. $supportedSystemsText $discImportTip",
-            color = Bd.Muted, fontSize = 14.sp, lineHeight = 20.sp,
+            color = Bd.Muted, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 6, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(14.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

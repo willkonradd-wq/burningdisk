@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -38,6 +39,7 @@ import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.ui.theme.Bd
 import java.io.File
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,7 +60,15 @@ fun AppBackground(
     val stored by store.state.collectAsState()
     val s = settingsOverride ?: stored
     val accent = if (s.followGameColor && tint != null) lerpColor(Bd.Ember, tint, 0.35f) else Bd.Ember
-    val phase = animatedPhase(s.motion, if (s.background == BackgroundStyle.EMBERS) 30_000 else 14_000)
+    val phase = animatedPhase(
+        s.motion,
+        when (s.background) {
+            BackgroundStyle.EMBERS, BackgroundStyle.BOKEH -> 30_000
+            BackgroundStyle.STARFIELD, BackgroundStyle.PIXELS -> 20_000
+            BackgroundStyle.AURORA -> 24_000
+            else -> 14_000
+        },
+    )
 
     Box(modifier.fillMaxSize()) {
         when (s.background) {
@@ -84,6 +94,12 @@ fun AppBackground(
                     ),
                 )
             }
+            BackgroundStyle.SYNTHWAVE -> Canvas(Modifier.fillMaxSize()) { synthwave(phase.value / TAU, accent) }
+            BackgroundStyle.STARFIELD -> Canvas(Modifier.fillMaxSize()) { starfield(phase.value / TAU, accent) }
+            BackgroundStyle.PIXELS -> Canvas(Modifier.fillMaxSize()) { pixelRain(phase.value / TAU, accent) }
+            BackgroundStyle.AURORA -> Canvas(Modifier.fillMaxSize()) { aurora(phase.value, accent) }
+            BackgroundStyle.CRT -> Canvas(Modifier.fillMaxSize()) { crt(phase.value / TAU, accent) }
+            BackgroundStyle.BOKEH -> Canvas(Modifier.fillMaxSize()) { bokeh(phase.value / TAU, accent) }
             BackgroundStyle.IMAGE -> {
                 val image = rememberBackgroundImage(s.backgroundImage)
                 if (image != null) {
@@ -202,5 +218,119 @@ private fun DrawScope.embers(t: Float, accent: Color) {
             center = center,
         )
         drawCircle(color.copy(alpha = 0.9f * fade), radius = r, center = center)
+    }
+}
+
+private const val TAU = (2 * PI).toFloat()
+
+/** 80s retro grid: a sun on the horizon and lines rushing toward you. [t] loops 0..1. */
+private fun DrawScope.synthwave(t: Float, accent: Color) {
+    val w = size.width; val h = size.height; val horizon = h * 0.58f
+    drawRect(Brush.verticalGradient(0f to Bd.Night, 0.58f to lerpColor(Bd.Deep, accent, 0.5f), 1f to Bd.Night))
+    // Sun with the classic stripes cut through its lower half.
+    val sunC = Offset(w * 0.5f, horizon - h * 0.02f); val sunR = minOf(w, h) * 0.22f
+    drawCircle(Brush.verticalGradient(listOf(Bd.Gold, Bd.Flame, accent), startY = sunC.y - sunR, endY = sunC.y + sunR), sunR, sunC)
+    for (i in 0 until 6) {
+        val y = sunC.y + sunR * (0.1f + i * 0.15f)
+        drawRect(Bd.Night.copy(alpha = 0.9f), Offset(sunC.x - sunR, y), Size(sunR * 2, sunR * (0.025f + i * 0.012f)))
+    }
+    drawRect(Bd.Night, Offset(0f, horizon), Size(w, h - horizon))
+    val line = accent.copy(alpha = 0.55f)
+    // Floor lines: spacing grows toward the viewer, scrolling with t.
+    for (i in 0 until 14) {
+        val z = ((i + t) / 14f)
+        val y = horizon + (h - horizon) * z * z
+        drawLine(line.copy(alpha = 0.55f * z), Offset(0f, y), Offset(w, y), strokeWidth = 1.5f + 2f * z)
+    }
+    for (i in -10..10) {
+        val x0 = w * 0.5f + i * w * 0.02f
+        val x1 = w * 0.5f + i * w * 0.16f
+        drawLine(line, Offset(x0, horizon), Offset(x1, h), strokeWidth = 1.5f)
+    }
+}
+
+private data class Star(val a: Float, val seed: Float, val speed: Float)
+private val stars = run { val r = java.util.Random(11); List(140) { Star(r.nextFloat() * TAU, r.nextFloat(), 0.6f + r.nextFloat() * 0.8f) } }
+
+/** Stars streaming out from the centre, like a jump to light speed. */
+private fun DrawScope.starfield(t: Float, accent: Color) {
+    drawRect(Brush.radialGradient(listOf(lerpColor(Bd.Deep, accent, 0.35f), Bd.Night), radius = maxOf(size.width, size.height) * 0.7f))
+    val c = Offset(size.width / 2, size.height / 2); val maxR = maxOf(size.width, size.height) * 0.75f
+    for (s in stars) {
+        val d = (s.seed + t * s.speed) % 1f
+        val r = maxR * d * d
+        val dir = Offset(cos(s.a), sin(s.a))
+        val head = c + dir * r
+        val tail = c + dir * (r * 0.86f)
+        val col = if (s.seed < 0.2f) Bd.Gold else Color.White
+        drawLine(col.copy(alpha = (d * 1.6f).coerceIn(0f, 1f)), tail, head, strokeWidth = 1f + 3f * d)
+    }
+}
+
+private data class Drop(val col: Int, val seed: Float, val speed: Float, val len: Int)
+private val drops = run { val r = java.util.Random(5); List(36) { Drop(r.nextInt(24), r.nextFloat(), 1f + r.nextInt(2), 3 + r.nextInt(6)) } }
+
+/** Chunky pixels falling down the screen in columns. */
+private fun DrawScope.pixelRain(t: Float, accent: Color) {
+    baseGradient(accent)
+    val px = size.width / 24f
+    val rows = (size.height / px).toInt() + 10
+    for (d in drops) {
+        val head = ((d.seed + t * d.speed) % 1f) * rows
+        for (k in 0 until d.len) {
+            val row = (head - k).toInt()
+            val a = (1f - k / d.len.toFloat()) * 0.55f
+            val col = if (k == 0) Bd.Gold else lerpColor(Bd.Flame, accent, 0.4f)
+            drawRect(col.copy(alpha = a), Offset(d.col * px + px * 0.08f, row * px + px * 0.08f), Size(px * 0.84f, px * 0.84f))
+        }
+    }
+}
+
+/** Soft ribbons of light that drift and fold over each other. */
+private fun DrawScope.aurora(p: Float, accent: Color) {
+    drawRect(Brush.verticalGradient(listOf(Bd.Night, lerpColor(Bd.Night, accent, 0.25f))))
+    val bands = listOf(accent to 0.30f, Bd.Flame to 0.42f, Bd.Gold to 0.52f)
+    bands.forEachIndexed { i, (col, base) ->
+        val path = Path(); val steps = 48; val w = size.width; val h = size.height
+        for (k in 0..steps) {
+            val x = w * k / steps
+            val y = h * (base + 0.06f * sin(p + i * 1.7f + k * 0.18f) + 0.03f * sin(p * 2 + k * 0.4f))
+            if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        for (k in steps downTo 0) {
+            val x = w * k / steps
+            val y = h * (base + 0.16f + 0.05f * sin(p * 1.3f + i + k * 0.15f))
+            path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path, Brush.verticalGradient(listOf(Color.Transparent, col.copy(alpha = 0.28f), Color.Transparent), startY = h * base - h * 0.05f, endY = h * (base + 0.25f)))
+    }
+}
+
+/** An old TV's glow: fine scanlines with a slow bright bar rolling down. */
+private fun DrawScope.crt(t: Float, accent: Color) {
+    baseGradient(accent)
+    val h = size.height; val w = size.width
+    val bar = h * ((t * 2f) % 1f)
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, accent.copy(alpha = 0.18f), Color.Transparent), startY = bar - h * 0.12f, endY = bar + h * 0.12f))
+    val gap = 4f * (size.minDimension / 400f).coerceAtLeast(1f)
+    var y = 0f
+    while (y < h) { drawRect(Color.Black.copy(alpha = 0.22f), Offset(0f, y), Size(w, gap / 2)); y += gap }
+    drawRect(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)), radius = maxOf(w, h) * 0.75f))
+}
+
+private data class Orb(val x: Float, val y: Float, val r: Float, val seed: Float, val warm: Boolean)
+private val orbs = run { val r = java.util.Random(3); List(18) { Orb(r.nextFloat(), r.nextFloat(), 0.04f + r.nextFloat() * 0.1f, r.nextFloat(), r.nextFloat() < 0.5f) } }
+
+/** Out-of-focus lights drifting slowly, like a camera looking past the screen. */
+private fun DrawScope.bokeh(t: Float, accent: Color) {
+    baseGradient(accent)
+    for (o in orbs) {
+        val a = TAU * (t + o.seed)
+        val c = Offset(size.width * (o.x + 0.04f * sin(a)), size.height * (o.y + 0.03f * cos(a)))
+        val r = size.minDimension * o.r
+        val col = if (o.warm) Bd.Gold else lerpColor(Bd.Flame, accent, 0.5f)
+        val pulse = 0.12f + 0.08f * (0.5f + 0.5f * sin(a * 2))
+        drawCircle(Brush.radialGradient(listOf(col.copy(alpha = pulse), col.copy(alpha = pulse * 0.5f), Color.Transparent), c, r), r, c)
     }
 }

@@ -80,7 +80,7 @@ interface PadSink {
 }
 
 /** How the pad looks and feels, from Settings. */
-data class PadLook(val opacity: Float = 0.75f, val haptics: Boolean = true)
+data class PadLook(val opacity: Float = 0.75f, val haptics: Boolean = true, val feel: GameHaptics? = null)
 
 val LocalPadLook = staticCompositionLocalOf { PadLook() }
 
@@ -105,8 +105,11 @@ class PadEditor(
 fun padControls(style: PadStyle, sink: PadSink): List<PadControl> {
     val dpad = PadControl("dpad", "D-pad", Placement(0f, 1f)) { DPad(sink) }
     val startSelect = PadControl("startselect", "Start / Select", Placement(0.5f, 1f)) { StartSelect(sink) }
-    val speed = PadControl("speed", "Speed 1× 2× 3×", Placement(0.3f, 0f)) { SpeedButton(sink) }
-    val audio = PadControl("audio", "Sound on/off", Placement(0.7f, 0f)) { AudioButton(sink) }
+    // Consoles with two buttons per shoulder (N64 L/Z, PS1 L1/L2) fill the top row, so
+    // speed and sound drop just below it instead of sitting on top of Z / L1.
+    val wideShoulders = style == PadStyle.N64 || style == PadStyle.PSX
+    val speed = PadControl("speed", "Speed 1× 2× 3×", if (wideShoulders) Placement(0.4f, 0.1f) else Placement(0.3f, 0f)) { SpeedButton(sink) }
+    val audio = PadControl("audio", "Sound on/off", if (wideShoulders) Placement(0.6f, 0.1f) else Placement(0.7f, 0f)) { AudioButton(sink) }
     fun shoulder(id: String, label: String, x: Float, faces: List<Face>) =
         PadControl(id, label, Placement(x, 0f)) { ShoulderRow(faces, sink) }
     val l1 = Face("L", KeyEvent.KEYCODE_BUTTON_L1)
@@ -280,6 +283,7 @@ private fun PadButton(
     var pressed by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val vibrate = LocalPadLook.current.haptics
+    val feel = LocalPadLook.current.feel
     val skin = LocalPadSkin.current
     val currentOnChange by rememberUpdatedState(onChange)
     Box(
@@ -292,7 +296,7 @@ private fun PadButton(
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     pressed = true
-                    if (vibrate) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (vibrate) LocalFeel.press(feel, haptics)
                     currentOnChange(true)
                     do {
                         val event = awaitPointerEvent()
@@ -396,6 +400,7 @@ private fun DPad(sink: PadSink, size: Dp = 160.dp) {
     var dir by remember { mutableStateOf(IntOffset(0, 0)) }
     val haptics = LocalHapticFeedback.current
     val vibrate = LocalPadLook.current.haptics
+    val feel = LocalPadLook.current.feel
     val skin = LocalPadSkin.current
     val Fill = skin.fill
     val FillPressed = skin.pressed
@@ -420,7 +425,7 @@ private fun DPad(sink: PadSink, size: Dp = 160.dp) {
                         }
                     }
                     if (next != dir) {
-                        if (vibrate && next != IntOffset(0, 0)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (vibrate && next != IntOffset(0, 0)) LocalFeel.press(feel, haptics)
                         dir = next
                         sink.motion(GLRetroView.MOTION_SOURCE_DPAD, next.x.toFloat(), next.y.toFloat())
                     }
@@ -526,5 +531,12 @@ private fun CButtons(sink: PadSink) {
         Box(Modifier.align(Alignment.BottomCenter)) { PadButton("C▼", 42.dp, fontSize = 12) { setC(0, 1, it) } }
         Box(Modifier.align(Alignment.CenterStart)) { PadButton("C◀", 42.dp, fontSize = 12) { setC(-1, 0, it) } }
         Box(Modifier.align(Alignment.CenterEnd)) { PadButton("C▶", 42.dp, fontSize = 12) { setC(1, 0, it) } }
+    }
+}
+
+/** The press feel: the console's own when we have one, otherwise the system's standard tick. */
+private object LocalFeel {
+    fun press(feel: GameHaptics?, fallback: androidx.compose.ui.hapticfeedback.HapticFeedback) {
+        if (feel != null) feel.press() else fallback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 }

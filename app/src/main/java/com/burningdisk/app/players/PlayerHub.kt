@@ -165,10 +165,17 @@ class PlayerHub(
                     "hello" -> {
                         val id = msg.optString("id").take(64).ifBlank { null }
                         val name = msg.optString("name").take(16).ifBlank { "Player" }
-                        if (id != null) {
+                        // One identity per connection: a page can't cycle through made-up ids.
+                        if (id != null && (playerId == null || playerId == id)) {
                             playerId = id
                             hello(id, name, conn)
                         }
+                    }
+                    "layout" -> {
+                        // A friend saved their controller layout: keep it for them and this console.
+                        val id = playerId
+                        val layout = msg.optJSONObject("layout")
+                        if (id != null && layout != null) saveLayout(id, layout)
                     }
                     "rtc-offer" -> {
                         // Only players the host has let in get a fast lane.
@@ -189,12 +196,18 @@ class PlayerHub(
             // Same phone coming back (refresh, Wi-Fi blip): straight back into its slot.
             conns.put(id, conn)?.takeIf { it !== conn }?.close()
             setPlayer(known.copy(name = name, connected = true))
-            conn.send(welcome(known.slot))
+            conn.send(welcome(known.slot, id))
             return@synchronized
         }
         if (freeSlot() == null) {
             conn.send(JSONObject().put("t", "full").toString())
             pending[id] = conn
+            return@synchronized
+        }
+        // At most a few people waiting for Allow at once, so the prompt can't be flooded.
+        if (id !in pending && pending.size >= MAX_PENDING) {
+            conn.send(JSONObject().put("t", "busy").toString())
+            conn.close()
             return@synchronized
         }
         pending.put(id, conn)?.takeIf { it !== conn }?.close()
@@ -212,7 +225,7 @@ class PlayerHub(
         }
         conns[id] = conn
         setPlayer(RemotePlayer(id, request.name, slot, connected = true))
-        conn.send(welcome(slot))
+        conn.send(welcome(slot, id))
     }
 
     fun deny(id: String) = synchronized(lock) {
@@ -249,8 +262,8 @@ class PlayerHub(
                 }
             }.sortedBy { it.slot }
         }
-        conns[p.id]?.send(welcome(slot))
-        other?.let { o -> conns[o.id]?.send(welcome(p.slot)) }
+        conns[p.id]?.send(welcome(slot, p.id))
+        other?.let { o -> conns[o.id]?.send(welcome(p.slot, o.id)) }
     }
 
     private fun gone(id: String, conn: WebSocketConn) = synchronized(lock) {
@@ -280,8 +293,70 @@ class PlayerHub(
         _players.update { list -> (list.filterNot { it.id == p.id } + p).sortedBy { it.slot } }
     }
 
-    private fun welcome(slot: Int) =
-        JSONObject().put("t", "joined").put("player", slot).put("pad", style.name).put("game", gameTitle).toString()
+    private fun welcome(slot: Int, id: String? = null): String {
+        val m = JSONObject().put("t", "joined").put("player", slot).put("pad", style.name).put("game", gameTitle)
+        id?.let { loadLayout(it) }?.let { m.put("layout", it) }
+        return m.toString()
+    }
+
+    // ------------------------------------------------------------ friends' layouts
+
+    /** Saved per player name (stable across Wi-Fi networks, unlike the browser's storage) and console. */
+    private val layouts = context.getSharedPreferences("friend_layouts", Context.MODE_PRIVATE)
+
+    private fun layoutKey(id: String): String? {
+        val name = synchronized(lock) { _players.value.firstOrNull { it.id == id }?.name } ?: return null
+        return "${style.name}:${name.trim().lowercase()}"
+    }
+
+    private fun saveLayout(id: String, raw: JSONObject) {
+        val layout = cleanLayout(raw) ?: return
+        val text = layout.toString()
+        if (text.length > 4000) return
+        val key = layoutKey(id) ?: return
+        layouts.edit().putString(key, text).apply()
+    }
+
+    /**
+     * Keep only the layout fields the controller page uses, as plain numbers and true/false
+     * within sensible ranges. Anything else a page sends is dropped before it's stored.
+     */
+    private fun cleanLayout(raw: JSONObject): JSONObject? = runCatching {
+        val out = JSONObject()
+        out.put("op", raw.optDouble("op", 100.0).coerceIn(10.0, 100.0))
+        out.put("lefty", raw.optBoolean("lefty", false))
+        if (raw.has("vib")) out.put("vib", raw.optBoolean("vib", true))
+        val groups = JSONObject()
+        raw.optJSONObject("g")?.let { g ->
+            for (name in listOf("left", "right", "center", "lsh", "rsh", "extra")) {
+                val v = g.optJSONObject(name) ?: continue
+                groups.put(name, JSONObject()
+                    .put("x", v.optDouble("x", 0.0).takeIf { it.isFinite() }?.coerceIn(-100.0, 100.0) ?: 0.0)
+                    .put("y", v.optDouble("y", 0.0).takeIf { it.isFinite() }?.coerceIn(-100.0, 100.0) ?: 0.0)
+                    .put("s", v.optDouble("s", 100.0).takeIf { it.isFinite() }?.coerceIn(30.0, 250.0) ?: 100.0))
+            }
+        }
+        out.put("g", groups)
+    }.getOrNull()
+
+    private fun loadLayout(id: String): JSONObject? =
+        layoutKey(id)?.let { layouts.getString(it, null) }?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    // ------------------------------------------------------------ rumble
+
+    private val lastRumble = HashMap<Int, Int>()
+
+    /** Forward the game's rumble for [slot] to that friend's phone (Android browsers can vibrate). */
+    fun rumble(slot: Int, weak: Float, strong: Float) {
+        val level = (maxOf(strong, weak * 0.55f) * 100).toInt().coerceIn(0, 100)
+        val conn = synchronized(lock) {
+            if (lastRumble[slot] == level) return
+            lastRumble[slot] = level
+            val id = _players.value.firstOrNull { it.slot == slot }?.id ?: return
+            conns[id]
+        } ?: return
+        conn.send(JSONObject().put("t", "rumble").put("level", level).put("strong", strong > 0.05f).toString())
+    }
 
     // ------------------------------------------------------------ input
 
@@ -344,6 +419,7 @@ class PlayerHub(
     }
 
     companion object {
+        private const val MAX_PENDING = 4
         const val WIFI = "Wi-Fi / TV"
         const val HOTSPOT = "Your hotspot"
 

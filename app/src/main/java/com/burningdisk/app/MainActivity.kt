@@ -16,6 +16,9 @@ import androidx.compose.runtime.getValue
 import com.burningdisk.app.data.PendingPatch
 import com.burningdisk.app.data.SettingsStore
 import com.burningdisk.app.game.GameActivity
+import com.burningdisk.app.game.DsGameActivity
+import com.burningdisk.app.data.GameSystem
+import com.burningdisk.app.data.Library
 import com.burningdisk.app.ui.settings.SettingsScreen
 import com.burningdisk.app.ui.saves.SavesScreen
 import com.burningdisk.app.ui.discover.DiscoverScreen
@@ -25,6 +28,12 @@ import com.burningdisk.app.ui.theme.BurningDiskTheme
 import com.burningdisk.app.ui.vault.BaseRomScreen
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        // A DS game runs in its own process and may have updated play time or saves.
+        Library.get(this).reload()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -40,7 +49,7 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(
                             onPlay = { game ->
                                 startActivity(
-                                    Intent(this@MainActivity, GameActivity::class.java)
+                                    Intent(this@MainActivity, if (game.system == GameSystem.NDS) DsGameActivity::class.java else GameActivity::class.java)
                                         .putExtra(GameActivity.EXTRA_GAME_ID, game.id),
                                 )
                             },

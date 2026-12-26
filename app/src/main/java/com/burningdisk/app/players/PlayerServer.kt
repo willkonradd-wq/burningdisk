@@ -29,6 +29,7 @@ internal class PlayerServer(
 ) {
     private var server: ServerSocket? = null
     @Volatile private var running = false
+    private val open = java.util.concurrent.atomic.AtomicInteger(0)
 
     val port: Int get() = server?.localPort ?: -1
 
@@ -45,7 +46,15 @@ internal class PlayerServer(
         thread(name = "bd-players", isDaemon = true) {
             while (running) {
                 val socket = try { s.accept() } catch (e: IOException) { break }
-                thread(name = "bd-player-conn", isDaemon = true) { handle(socket) }
+                // Only devices on the same local network (Wi-Fi, hotspot) may connect: a
+                // phone on mobile data can have a public address, and this refuses it.
+                if (!isLocal(socket.inetAddress)) { runCatching { socket.close() }; continue }
+                // A handful of controllers and a TV need only a few connections; cap them so
+                // a misbehaving device can't tie the phone up with thousands.
+                if (open.incrementAndGet() > MAX_CONNECTIONS) { open.decrementAndGet(); runCatching { socket.close() }; continue }
+                thread(name = "bd-player-conn", isDaemon = true) {
+                    try { handle(socket) } finally { open.decrementAndGet() }
+                }
             }
         }
     }
@@ -78,7 +87,15 @@ internal class PlayerServer(
 
             when {
                 path == "/ws" && headers["upgrade"].equals("websocket", true) -> {
-                    if (token != null && key != token) return respond(out, 403, "text/plain", "Old or missing join code".toByteArray(), socket)
+                    if (token != null && !sameSecret(key, token)) return respond(out, 403, "text/plain", "Old or missing join code".toByteArray(), socket)
+                    // Browsers always say which site opened a WebSocket. Only our own page
+                    // (served from this phone) may connect, so a web page someone happens to
+                    // visit can't reach the controller or TV connection behind their back.
+                    val origin = headers["origin"]
+                    val host = headers["host"]
+                    if (origin != null && (host == null || origin.removePrefix("http://") != host)) {
+                        return respond(out, 403, "text/plain", "Wrong page".toByteArray(), socket)
+                    }
                     val wsKey = headers["sec-websocket-key"] ?: return respond(out, 400, "text/plain", ByteArray(0), socket)
                     val accept = Base64.encodeToString(
                         MessageDigest.getInstance("SHA-1").digest((wsKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),
@@ -106,6 +123,9 @@ internal class PlayerServer(
             runCatching { socket.close() }
         }
     }
+
+    private fun sameSecret(given: String?, expected: String): Boolean =
+        given != null && MessageDigest.isEqual(given.toByteArray(), expected.toByteArray())
 
     private fun respond(out: OutputStream, code: Int, type: String, body: ByteArray, socket: Socket) {
         val reason = when (code) { 200 -> "OK"; 204 -> "No Content"; 403 -> "Forbidden"; 404 -> "Not Found"; else -> "Error" }
@@ -216,4 +236,16 @@ internal class WebSocketConn(private val socket: Socket, private val input: Inpu
         writer.shutdown()
         onClose()
     }
+}
+
+private const val MAX_CONNECTIONS = 24
+
+/** Private, link-local or loopback addresses (including IPv6 unique-local), never public ones. */
+internal fun isLocal(a: java.net.InetAddress?): Boolean {
+    if (a == null) return false
+    if (a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress) return true
+    val b = a.address
+    if (a is java.net.Inet6Address) return (b[0].toInt() and 0xFE) == 0xFC          // fc00::/7
+    // 100.64.0.0/10 (shared address space some hotspots and routers hand out).
+    return b.size == 4 && (b[0].toInt() and 0xFF) == 100 && (b[1].toInt() and 0xC0) == 64
 }

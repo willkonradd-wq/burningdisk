@@ -61,6 +61,11 @@ enum class GameSystem(
         options = listOf(
             CoreOption("desmume_pointer_type", "touch"),
             CoreOption("desmume_frameskip", "1"),
+            // The current DS core defaults to its ARM JIT, which shows only a black screen
+            // on 64-bit phones. The interpreter works everywhere.
+            CoreOption("desmume_cpu_mode", "interpreter"),
+            CoreOption("desmume_opengl_mode", "disabled"),
+            CoreOption("desmume_internal_resolution", "256x192"),
         ),
     ),
     PSX(
