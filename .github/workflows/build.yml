@@ -24,7 +24,7 @@ env:
   # These come from libretro's build server (current Android toolchain), for both editions.
   # The Lemuroid copies of mgba/gambatte/fceumm/desmume were built in 2020 with NDK r21,
   # which Google Play flags for a 16 KB page-size bug.
-  # Originally from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a, now locked in cores/.
+  # Originally from https://buildbot.libretro.com/nightly/android/latest/arm64-v8a, now locked in locked-cores/.
   BUILDBOT_CORES: bsnes mgba gambatte fceumm desmume
 
 jobs:
@@ -55,11 +55,11 @@ jobs:
           for c in $FULL_ONLY_CORES; do cp lemuroid_core_$c/src/main/jniLibs/arm64-v8a/*.so ../app/src/full/jniLibs/arm64-v8a/; done
           cd ..
           # Android only installs native libraries named lib*.so.
-          # The buildbot cores are locked in cores/: the exact files tested on a phone.
+          # The buildbot cores are locked in locked-cores/: the exact files tested on a phone.
           for c in $BUILDBOT_CORES; do
-            unzip -o -q "cores/arm64-v8a/lib${c}_libretro_android.so.zip" -d app/src/main/jniLibs/arm64-v8a/
+            unzip -o -q "locked-cores/arm64-v8a/lib${c}_libretro_android.so.zip" -d app/src/main/jniLibs/arm64-v8a/
           done
-          (cd app/src/main/jniLibs/arm64-v8a && sha256sum -c ../../../../../cores/arm64-v8a/SHA256SUMS)
+          (cd app/src/main/jniLibs/arm64-v8a && sha256sum -c ../../../../../locked-cores/arm64-v8a/SHA256SUMS)
           sha256sum app/src/main/jniLibs/arm64-v8a/*.so
           # Google Play needs 16 KB-aligned native code: fail the build if any core isn't.
           python3 - <<'PY'
