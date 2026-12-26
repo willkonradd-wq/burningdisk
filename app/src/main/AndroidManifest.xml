@@ -53,5 +53,12 @@
            
             android:theme="@style/Theme.BurningDisk.Game"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation" />
+        <activity
+            android:name=".game.DsGameActivity"
+            android:process=":ds"
+            android:exported="false"
+           
+            android:theme="@style/Theme.BurningDisk.Game"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation" />
     </application>
 </manifest>

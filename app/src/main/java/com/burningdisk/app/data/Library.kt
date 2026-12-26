@@ -59,6 +59,9 @@ class Library private constructor(private val context: Context) {
         save(block(_data.value))
     }
 
+    /** Re-reads the library file (another process, such as a DS game, may have changed it). */
+    fun reload() { if (!mutex.isLocked) _data.value = load() }
+
     fun game(id: String): Game? = _data.value.games.firstOrNull { it.id == id }
 
     // ------------------------------------------------------------ importing
