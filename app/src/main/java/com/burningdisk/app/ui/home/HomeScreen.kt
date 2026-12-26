@@ -601,16 +601,34 @@ private fun GameOptionsDialog(
                 .imePadding()
                 .padding(14.dp),
         ) {
-            Row(Modifier.padding(start = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Tune, null, tint = Bd.Flame, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Game options", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            // Cancel on the left, the title in the middle, Save on the right.
+            Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Row(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { if (confirmDelete) confirmDelete = false else onDismiss() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Close, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Cancel", color = Color.White, fontSize = 15.sp)
+                }
+                Column(
+                    Modifier.align(Alignment.Center).padding(horizontal = 96.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("Game options", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(game.title, color = Bd.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (!confirmDelete) Text(
                     "Save", color = Bd.Flame, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { save() }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { save() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
 

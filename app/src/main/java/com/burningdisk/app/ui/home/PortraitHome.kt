@@ -303,6 +303,8 @@ private fun GameDetails(game: Game, fill: Boolean, onPlay: () -> Unit, onOptions
     // With a fixed-height details area, the spare room goes between the title and the
     // description, so the description, stats and Start sit lower and fill the screen.
     Column(if (fill) Modifier.fillMaxWidth().fillMaxHeight() else Modifier.fillMaxWidth()) {
+        // Title and console tag sit centred in the space above the description.
+        if (fill) Spacer(Modifier.weight(1f))
         Text(game.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(6.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -342,7 +344,6 @@ private fun GameDetails(game: Game, fill: Boolean, onPlay: () -> Unit, onOptions
         }
 
         Spacer(Modifier.height(16.dp))
-        if (fill) Spacer(Modifier.weight(0.35f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier
