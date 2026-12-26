@@ -284,7 +284,7 @@ class GameActivity : ComponentActivity() {
         padLayout = layouts.resolve(game, portrait)
         val sram = library.sramFile(game.id).takeIf { it.exists() }?.readBytes()
         val data = GLRetroViewData(this).apply {
-            coreFilePath = game.system.coreFor(settings.snesCore)
+            coreFilePath = freshCore(game.system.coreFor(settings.snesCore))
             gameFilePath = game.path
             systemDirectory = library.systemDir.absolutePath
             savesDirectory = library.savesDir.absolutePath
@@ -749,6 +749,25 @@ class GameActivity : ComponentActivity() {
         if (includeResumeState && settings.resumeWhereLeft) {
             runCatching { resumeFile().writeBytes(retroView.serializeState()) }
         }
+    }
+
+    /**
+     * The current DS core keeps leftovers in memory after a game closes, so the next DS
+     * game in the same session starts on a black screen. Android only loads a library
+     * once per path, so for that core we load a fresh private copy each time (copies of
+     * our own bundled file, nothing downloaded). Old copies are cleared on the next launch.
+     */
+    private fun freshCore(lib: String): String {
+        if (!lib.contains("desmume")) return lib
+        return runCatching {
+            val src = java.io.File(applicationInfo.nativeLibraryDir, lib)
+            val dir = java.io.File(codeCacheDir, "cores").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }   // still-mapped old copies are safe to unlink
+            val copy = java.io.File(dir, "${lib.removeSuffix(".so")}-${System.nanoTime()}.so")
+            src.inputStream().use { input -> copy.outputStream().use { input.copyTo(it) } }
+            copy.setReadOnly()
+            copy.absolutePath
+        }.getOrElse { lib }
     }
 
     override fun onDestroy() {
