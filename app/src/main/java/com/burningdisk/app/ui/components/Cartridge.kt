@@ -18,6 +18,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -46,24 +51,31 @@ private data class CartSpec(
     val cutTopLeft: Float = 0f,  // DS card notch
     val topInset: Float = 0f,    // N64 sloped shoulders
     val disc: Boolean = false,   // PlayStation: jewel case
+    val depth: Float = 0.12f,    // thickness, as a fraction of the width
 )
 
 private data class RectF(val x: Float, val y: Float, val w: Float, val h: Float)
 
 private fun specFor(system: GameSystem): CartSpec = when (system) {
-    GameSystem.GB -> CartSpec(0.88f, Color(0xFFB9B8B1), RectF(0.12f, 0.12f, 0.76f, 0.56f), 0.05f, cutTopRight = 0.12f)
-    GameSystem.GBC -> CartSpec(0.88f, Color(0xFF34343B), RectF(0.12f, 0.12f, 0.76f, 0.56f), 0.05f, cutTopRight = 0.12f)
-    GameSystem.GBA -> CartSpec(1.55f, Color(0xFF4C4C59), RectF(0.08f, 0.13f, 0.84f, 0.62f), 0.07f)
-    GameSystem.NES -> CartSpec(0.9f, Color(0xFF8C8C8C), RectF(0.1f, 0.27f, 0.8f, 0.66f), 0.03f)
-    GameSystem.SNES -> CartSpec(1.22f, Color(0xFFA7A7B2), RectF(0.17f, 0.11f, 0.66f, 0.6f), 0.09f)
-    GameSystem.N64 -> CartSpec(1.3f, Color(0xFF3C3C42), RectF(0.12f, 0.1f, 0.76f, 0.55f), 0.05f, topInset = 0.06f)
-    GameSystem.NDS -> CartSpec(1.06f, Color(0xFF2C2C31), RectF(0.08f, 0.1f, 0.84f, 0.72f), 0.06f, cutTopLeft = 0.1f)
-    GameSystem.PSX -> CartSpec(1f, Color(0xFF16161A), RectF(0.11f, 0.03f, 0.86f, 0.94f), 0.02f, disc = true)
+    GameSystem.GB -> CartSpec(0.88f, Color(0xFFB9B8B1), RectF(0.12f, 0.12f, 0.76f, 0.56f), 0.05f, cutTopRight = 0.12f, depth = 0.11f)
+    GameSystem.GBC -> CartSpec(0.88f, Color(0xFF34343B), RectF(0.12f, 0.12f, 0.76f, 0.56f), 0.05f, cutTopRight = 0.12f, depth = 0.11f)
+    GameSystem.GBA -> CartSpec(1.55f, Color(0xFF4C4C59), RectF(0.08f, 0.13f, 0.84f, 0.62f), 0.07f, depth = 0.08f)
+    GameSystem.NES -> CartSpec(0.9f, Color(0xFF8C8C8C), RectF(0.1f, 0.27f, 0.8f, 0.66f), 0.03f, depth = 0.2f)
+    GameSystem.SNES -> CartSpec(1.22f, Color(0xFFA7A7B2), RectF(0.17f, 0.11f, 0.66f, 0.6f), 0.09f, depth = 0.15f)
+    GameSystem.N64 -> CartSpec(1.3f, Color(0xFF3C3C42), RectF(0.12f, 0.1f, 0.76f, 0.55f), 0.05f, topInset = 0.06f, depth = 0.16f)
+    GameSystem.NDS -> CartSpec(1.06f, Color(0xFF2C2C31), RectF(0.08f, 0.1f, 0.84f, 0.72f), 0.06f, cutTopLeft = 0.1f, depth = 0.06f)
+    GameSystem.PSX -> CartSpec(1f, Color(0xFF16161A), RectF(0.11f, 0.03f, 0.86f, 0.94f), 0.02f, disc = true, depth = 0.1f)
 }
 
 /**
- * The game as a 3D cartridge (or disc case for PS1), with its box art on the
- * label. [tilt] turns it in degrees; when [idle] it sways gently on its own.
+ * The game as a solid 3D cartridge (or disc case for PS1): a box with the label on
+ * the front, a moulded back and four lit sides, drawn in perspective. [tilt] turns
+ * it left/right and [pitch] up/down, in degrees; when [idle] it sways gently.
+ *
+ * The front and back are drawn flat once into graphics layers, then each frame they're
+ * warped onto the box's faces (a perspective matrix per face) and the visible sides are
+ * filled in, lit from the top left. Faces turned away are skipped, which is all a box
+ * needs to look right from any angle.
  */
 @Composable
 fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, pitch: Float = 0f, idle: Boolean = false, systemLabel: Boolean = false) {
@@ -73,28 +85,21 @@ fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, pi
         val v by t.animateFloat(-7f, 7f, infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Reverse), label = "sway")
         v
     } else 0f
-    val angle = tilt + sway
-    // Turned past 90° on either axis we're looking at the back: no label, just plastic.
-    val facing = kotlin.math.cos(Math.toRadians(angle.toDouble())) * kotlin.math.cos(Math.toRadians(pitch.toDouble())) >= 0.0
+    val yaw = tilt + sway
+    val tip = 6f + pitch
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        // Fit the cart into the space, leaving room for its thickness.
-        val boxW = maxWidth * 0.9f
-        val boxH = maxHeight * 0.9f
+        // Fit the cart into the space, leaving room for its thickness and perspective.
+        val boxW = maxWidth * 0.84f
+        val boxH = maxHeight * 0.84f
         val w = if (boxW / boxH > spec.aspect) boxH * spec.aspect else boxW
         val h = if (boxW / boxH > spec.aspect) boxH else boxW / spec.aspect
-        Box(
-            Modifier
-                .size(w, h)
-                .graphicsLayer {
-                    rotationY = angle
-                    rotationX = 4f + pitch
-                    cameraDistance = 16f * density
-                },
-        ) {
-            // Body with a visible edge on the side it turns toward.
-            Canvas(Modifier.fillMaxSize()) { drawCartBody(spec, angle, back = !facing) }
-            if (facing) {
+        val front = rememberGraphicsLayer()
+        val back = rememberGraphicsLayer()
+
+        // The two faces, recorded flat (never drawn here directly).
+        Box(Modifier.size(w, h).drawWithContent { front.record { this@drawWithContent.drawContent() } }) {
+            Canvas(Modifier.fillMaxSize()) { drawCartBody(spec, back = false) }
             val l = spec.label
             Box(
                 Modifier
@@ -104,11 +109,91 @@ fun CartridgeArt(game: Game, modifier: Modifier = Modifier, tilt: Float = 0f, pi
             ) {
                 GameArt(game.title, game.system, game.isHack, Modifier.fillMaxSize(), coverPath = game.coverPath, corner = 0.dp, systemLabel = systemLabel)
             }
-            // Gloss across the label and body that slides as it turns.
-            Canvas(Modifier.fillMaxSize()) { drawGloss(spec, angle) }
-            }
+        }
+        Box(Modifier.size(w, h).drawWithContent { back.record { this@drawWithContent.drawContent() } }) {
+            Canvas(Modifier.fillMaxSize()) { drawCartBody(spec, back = true) }
+        }
+
+        Canvas(Modifier.fillMaxSize()) {
+            drawCart3D(spec, front, back, w.toPx(), h.toPx(), yaw, tip)
         }
     }
+}
+
+private class V3(val x: Float, val y: Float, val z: Float)
+
+private fun DrawScope.drawCart3D(spec: CartSpec, front: GraphicsLayer, back: GraphicsLayer, w: Float, h: Float, yawDeg: Float, pitchDeg: Float) {
+    val d = w * spec.depth
+    val yaw = Math.toRadians(yawDeg.toDouble())
+    val pit = Math.toRadians(pitchDeg.toDouble())
+    val cy = kotlin.math.cos(yaw).toFloat(); val sy = kotlin.math.sin(yaw).toFloat()
+    val cp = kotlin.math.cos(pit).toFloat(); val sp = kotlin.math.sin(pit).toFloat()
+    fun rot(x: Float, y: Float, z: Float): V3 {
+        val x1 = x * cy + z * sy
+        val z1 = -x * sy + z * cy
+        return V3(x1, y * cp - z1 * sp, y * sp + z1 * cp)
+    }
+    val cam = 3.4f * maxOf(w, h)
+    val center = Offset(size.width / 2f, size.height / 2f)
+    fun proj(v: V3): Offset { val f = cam / (cam + v.z); return Offset(center.x + v.x * f, center.y + v.y * f) }
+
+    val hw = w / 2; val hh = h / 2; val hd = d / 2
+    // Corners as seen from outside each face: top-left, top-right, bottom-right, bottom-left.
+    val frontQ = listOf(rot(-hw, -hh, -hd), rot(hw, -hh, -hd), rot(hw, hh, -hd), rot(-hw, hh, -hd))
+    val backQ = listOf(rot(hw, -hh, hd), rot(-hw, -hh, hd), rot(-hw, hh, hd), rot(hw, hh, hd))
+    val sides = listOf(
+        listOf(rot(hw, -hh, -hd), rot(hw, -hh, hd), rot(hw, hh, hd), rot(hw, hh, -hd)) to rot(1f, 0f, 0f),   // right
+        listOf(rot(-hw, -hh, hd), rot(-hw, -hh, -hd), rot(-hw, hh, -hd), rot(-hw, hh, hd)) to rot(-1f, 0f, 0f), // left
+        listOf(rot(-hw, -hh, hd), rot(hw, -hh, hd), rot(hw, -hh, -hd), rot(-hw, -hh, -hd)) to rot(0f, -1f, 0f), // top
+        listOf(rot(-hw, hh, -hd), rot(hw, hh, -hd), rot(hw, hh, hd), rot(-hw, hh, hd)) to rot(0f, 1f, 0f),     // bottom
+    )
+    // Light from the top left, slightly in front.
+    val lx = -0.45f; val ly = -0.6f; val lz = -0.66f
+    fun lit(n: V3) = (n.x * lx + n.y * ly + n.z * lz).coerceIn(0f, 1f)
+    fun facing(n: V3) = n.z < -0.001f
+
+    // Soft shadow on the "floor" under the cart.
+    drawOval(
+        androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent)),
+        topLeft = Offset(center.x - w * 0.55f, center.y + h * 0.42f),
+        size = Size(w * 1.1f, h * 0.18f),
+    )
+
+    for ((quad, n) in sides) {
+        if (!facing(n)) continue
+        val p = quad.map(::proj)
+        val path = Path().apply { moveTo(p[0].x, p[0].y); p.drop(1).forEach { lineTo(it.x, it.y) }; close() }
+        val shade = 0.28f + 0.5f * lit(n)
+        drawPath(path, lerpColor(Color.Black, spec.body, shade))
+        drawPath(path, Color.White.copy(alpha = 0.06f), style = Stroke(width = 1.2f))
+    }
+
+    val frontN = rot(0f, 0f, -1f)
+    val (quad, layer, n) = if (facing(frontN)) Triple(frontQ, front, frontN) else Triple(backQ, back, rot(0f, 0f, 1f))
+    val dst = quad.map(::proj)
+    val m = android.graphics.Matrix()
+    val ok = m.setPolyToPoly(
+        floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h), 0,
+        floatArrayOf(dst[0].x, dst[0].y, dst[1].x, dst[1].y, dst[2].x, dst[2].y, dst[3].x, dst[3].y), 0, 4,
+    )
+    if (!ok) return
+    val canvas = drawContext.canvas.nativeCanvas
+    canvas.save()
+    canvas.concat(m)
+    drawLayer(layer)
+    // Light the face: darker as it turns away, with a gloss that slides across it.
+    drawRect(Color.Black.copy(alpha = (1f - (0.55f + 0.45f * lit(n))) * 0.8f), size = Size(w, h))
+    val shift = (yawDeg / 40f).coerceIn(-1.2f, 1.2f)
+    val gx = w * (0.35f - shift * 0.35f)
+    drawPath(
+        outline(spec, Size(w, h)),
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.Transparent, Color.White.copy(alpha = 0.14f), Color.Transparent),
+            start = Offset(gx - w * 0.35f, 0f),
+            end = Offset(gx + w * 0.35f, h),
+        ),
+    )
+    canvas.restore()
 }
 
 private fun outline(spec: CartSpec, s: Size): Path {
@@ -137,16 +222,8 @@ private fun outline(spec: CartSpec, s: Size): Path {
     return path
 }
 
-private fun DrawScope.drawCartBody(spec: CartSpec, angle: Float, back: Boolean = false) {
+private fun DrawScope.drawCartBody(spec: CartSpec, back: Boolean = false) {
     val body = outline(spec, size)
-    val depth = size.width * 0.06f
-    // Thickness: a darker copy shifted away from the viewer.
-    val dx = if (angle >= 0f) -depth else depth
-    for (i in 6 downTo 1) {
-        translate(dx * i / 6f, depth * 0.35f * i / 6f) {
-            drawPath(body, lerpColor(spec.body, Color.Black, 0.55f - i * 0.03f))
-        }
-    }
     // Front face, lit from the top-left.
     drawPath(
         body,
@@ -213,18 +290,5 @@ private fun DrawScope.drawCartBody(spec: CartSpec, angle: Float, back: Boolean =
         size = Size((l.w + 0.03f) * w, (l.h + 0.03f) * h),
         cornerRadius = CornerRadius(w * 0.02f, w * 0.02f),
         style = Stroke(width = w * 0.012f),
-    )
-}
-
-private fun DrawScope.drawGloss(spec: CartSpec, angle: Float) {
-    val shift = (angle / 30f).coerceIn(-1f, 1f)
-    val center = size.width * (0.35f - shift * 0.35f)
-    drawPath(
-        outline(spec, size),
-        Brush.linearGradient(
-            listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent),
-            start = Offset(center - size.width * 0.35f, 0f),
-            end = Offset(center + size.width * 0.35f, size.height),
-        ),
     )
 }

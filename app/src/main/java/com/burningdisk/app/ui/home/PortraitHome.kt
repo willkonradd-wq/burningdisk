@@ -51,6 +51,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -141,7 +148,7 @@ fun PortraitHome(
         }
 
         Spacer(Modifier.height(10.dp))
-        PageDots(count = games.size + 1, current = pager.currentPage, Modifier.align(Alignment.CenterHorizontally)) { i ->
+        PageDots(count = games.size + 1, position = { pager.currentPage + pager.currentPageOffsetFraction }, Modifier.align(Alignment.CenterHorizontally)) { i ->
             scope.launch { pager.animateScrollToPage(i) }
         }
         Spacer(Modifier.height(14.dp))
@@ -199,29 +206,58 @@ private fun AddCard(modifier: Modifier) {
 }
 
 @Composable
-private fun PageDots(count: Int, current: Int, modifier: Modifier, onPick: (Int) -> Unit) {
-    // With a big library, show a window of dots around the current card.
-    // Each dot sits in a finger-sized target: tap one to jump to that game.
+private fun PageDots(count: Int, position: () -> Float, modifier: Modifier, onPick: (Int) -> Unit) {
+    // Follows your finger: the bright dot slides and stretches toward the next game
+    // while you drag, and with a big library the row scrolls smoothly underneath it.
+    // Each dot is a finger-sized target: tap one to jump to that game.
     val window = 9
-    val start = (current - window / 2).coerceIn(0, maxOf(0, count - window))
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        for (i in start until minOf(count, start + window)) {
-            val on = i == current
-            Box(
-                Modifier
-                    .size(width = if (on) 34.dp else 22.dp, height = 32.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable { onPick(i) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(width = if (on) 18.dp else 7.dp, height = 7.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (on) Color.White else Color.White.copy(alpha = 0.35f)),
-                )
-            }
+    val shown = minOf(count, window)
+    val spacing = 22.dp
+    Canvas(
+        modifier
+            .size(width = spacing * shown + 12.dp, height = 32.dp)
+            .pointerInput(count) {
+                detectTapGestures { tap ->
+                    val sp = spacing.toPx()
+                    val pos = position().coerceIn(0f, (count - 1).toFloat())
+                    val start = (pos - window / 2).coerceIn(0f, maxOf(0, count - window).toFloat())
+                    val left = 6.dp.toPx() + sp / 2
+                    val i = (start + (tap.x - left) / sp).roundToInt().coerceIn(0, count - 1)
+                    onPick(i)
+                }
+            },
+    ) {
+        val sp = spacing.toPx()
+        val dot = 7.dp.toPx()
+        val pos = position().coerceIn(0f, (count - 1).toFloat())
+        val start = (pos - window / 2).coerceIn(0f, maxOf(0, count - window).toFloat())
+        val left = 6.dp.toPx() + sp / 2
+        val cy = size.height / 2
+        fun x(i: Float) = left + (i - start) * sp
+        val first = kotlin.math.floor(start).toInt()
+        for (i in first..minOf(count - 1, first + window)) {
+            val cx = x(i.toFloat())
+            // Fade dots in and out at the edges as the row scrolls.
+            val edge = minOf(cx - 6.dp.toPx(), size.width - 6.dp.toPx() - cx) / (sp * 0.6f)
+            val a = edge.coerceIn(0f, 1f)
+            if (a <= 0f) continue
+            drawCircle(Color.White.copy(alpha = 0.35f * a), radius = dot / 2, center = Offset(cx, cy))
         }
+        // The active pill: its tail stays on the page you're leaving while the head
+        // reaches ahead, then the tail catches up ("worm" style).
+        val base = kotlin.math.floor(pos)
+        val f = pos - base
+        val head = base + (f * 2f).coerceAtMost(1f)
+        val tail = base + ((f - 0.5f) * 2f).coerceIn(0f, 1f)
+        val pill = 18.dp.toPx()
+        val x0 = x(tail) - pill / 2
+        val x1 = x(head) + pill / 2
+        drawRoundRect(
+            Color.White,
+            topLeft = Offset(x0 + (pill - dot) * 0f, cy - dot / 2),
+            size = Size(x1 - x0, dot),
+            cornerRadius = CornerRadius(dot / 2),
+        )
     }
 }
 
