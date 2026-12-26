@@ -165,7 +165,8 @@ class PlayerHub(
                     "hello" -> {
                         val id = msg.optString("id").take(64).ifBlank { null }
                         val name = msg.optString("name").take(16).ifBlank { "Player" }
-                        if (id != null) {
+                        // One identity per connection: a page can't cycle through made-up ids.
+                        if (id != null && (playerId == null || playerId == id)) {
                             playerId = id
                             hello(id, name, conn)
                         }
@@ -201,6 +202,12 @@ class PlayerHub(
         if (freeSlot() == null) {
             conn.send(JSONObject().put("t", "full").toString())
             pending[id] = conn
+            return@synchronized
+        }
+        // At most a few people waiting for Allow at once, so the prompt can't be flooded.
+        if (id !in pending && pending.size >= MAX_PENDING) {
+            conn.send(JSONObject().put("t", "busy").toString())
+            conn.close()
             return@synchronized
         }
         pending.put(id, conn)?.takeIf { it !== conn }?.close()
@@ -302,12 +309,35 @@ class PlayerHub(
         return "${style.name}:${name.trim().lowercase()}"
     }
 
-    private fun saveLayout(id: String, layout: JSONObject) {
+    private fun saveLayout(id: String, raw: JSONObject) {
+        val layout = cleanLayout(raw) ?: return
         val text = layout.toString()
         if (text.length > 4000) return
         val key = layoutKey(id) ?: return
         layouts.edit().putString(key, text).apply()
     }
+
+    /**
+     * Keep only the layout fields the controller page uses, as plain numbers and true/false
+     * within sensible ranges. Anything else a page sends is dropped before it's stored.
+     */
+    private fun cleanLayout(raw: JSONObject): JSONObject? = runCatching {
+        val out = JSONObject()
+        out.put("op", raw.optDouble("op", 100.0).coerceIn(10.0, 100.0))
+        out.put("lefty", raw.optBoolean("lefty", false))
+        if (raw.has("vib")) out.put("vib", raw.optBoolean("vib", true))
+        val groups = JSONObject()
+        raw.optJSONObject("g")?.let { g ->
+            for (name in listOf("left", "right", "center", "lsh", "rsh", "extra")) {
+                val v = g.optJSONObject(name) ?: continue
+                groups.put(name, JSONObject()
+                    .put("x", v.optDouble("x", 0.0).takeIf { it.isFinite() }?.coerceIn(-100.0, 100.0) ?: 0.0)
+                    .put("y", v.optDouble("y", 0.0).takeIf { it.isFinite() }?.coerceIn(-100.0, 100.0) ?: 0.0)
+                    .put("s", v.optDouble("s", 100.0).takeIf { it.isFinite() }?.coerceIn(30.0, 250.0) ?: 100.0))
+            }
+        }
+        out.put("g", groups)
+    }.getOrNull()
 
     private fun loadLayout(id: String): JSONObject? =
         layoutKey(id)?.let { layouts.getString(it, null) }?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -389,6 +419,7 @@ class PlayerHub(
     }
 
     companion object {
+        private const val MAX_PENDING = 4
         const val WIFI = "Wi-Fi / TV"
         const val HOTSPOT = "Your hotspot"
 

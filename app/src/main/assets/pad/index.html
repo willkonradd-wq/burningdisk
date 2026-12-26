@@ -236,6 +236,7 @@ function onMessage(m) {
     case 'full': joined = false; waiting('Game is full', 'All player spots are taken. You will join when one frees up.'); break;
     case 'single': joined = false; waiting('Single-player game', `${m.game || 'This game'} only has one player. Ask the host to start a multiplayer game.`); break;
     case 'denied': joined = false; closeFast(); ws.onclose = null; ws.close(); waiting('Not this time', 'The host declined. Refresh to ask again.'); break;
+    case 'busy': joined = false; closeFast(); ws.onclose = null; ws.close(); waiting('Host is busy', 'A few people are already waiting to join. Try again in a moment.'); break;
     case 'kicked': joined = false; closeFast(); ws.onclose = null; ws.close(); waiting('Removed from the game', 'Refresh to ask to join again.'); break;
     case 'rtc-answer': if (fastPc) fastPc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => closeFast()); break;
     case 'rumble': rumble(m); break;
