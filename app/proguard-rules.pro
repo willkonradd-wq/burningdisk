@@ -32,3 +32,14 @@
 # Crash reports in Play Console stay readable with the mapping file; keep line numbers.
 -keepattributes SourceFile, LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Archive readers (zip/7z/rar import and xdelta/xz patches). Kept whole: small, and some
+# formats are found by name at runtime.
+-keep class org.apache.commons.compress.** { *; }
+-keep class com.github.junrar.** { *; }
+-keep class org.tukaani.xz.** { *; }
+-dontwarn org.apache.commons.compress.**
+-dontwarn org.slf4j.**
+-dontwarn org.brotli.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.objectweb.asm.**
