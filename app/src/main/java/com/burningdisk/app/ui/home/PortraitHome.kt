@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -170,7 +171,7 @@ fun PortraitHome(
                 .then(if (detailsHeight != null) Modifier.height(detailsHeight) else Modifier),
         ) { game ->
             if (game != null) {
-                GameDetails(game, onPlay = { onPlay(game) }, onOptions = { onOptions(game) })
+                GameDetails(game, fill = detailsHeight != null, onPlay = { onPlay(game) }, onOptions = { onOptions(game) })
             } else {
                 EmptyDetails(hasGames = games.isNotEmpty(), onImport, onPatch, onDiscover)
             }
@@ -298,8 +299,10 @@ internal fun LibraryHeader(shown: Int, total: Int, filtered: Boolean, sortLabel:
 }
 
 @Composable
-private fun GameDetails(game: Game, onPlay: () -> Unit, onOptions: () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
+private fun GameDetails(game: Game, fill: Boolean, onPlay: () -> Unit, onOptions: () -> Unit) {
+    // With a fixed-height details area, the spare room goes between the title and the
+    // description, so the description, stats and Start sit lower and fill the screen.
+    Column(if (fill) Modifier.fillMaxWidth().fillMaxHeight() else Modifier.fillMaxWidth()) {
         Text(game.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(6.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -321,6 +324,7 @@ private fun GameDetails(game: Game, onPlay: () -> Unit, onOptions: () -> Unit) {
             Text("Built on ${game.baseGame}", color = Bd.Muted, fontSize = 12.sp)
         }
         Spacer(Modifier.height(10.dp))
+        if (fill) Spacer(Modifier.weight(1f))
         Text(game.blurb(), color = Bd.Text, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(14.dp))
 
@@ -338,6 +342,7 @@ private fun GameDetails(game: Game, onPlay: () -> Unit, onOptions: () -> Unit) {
         }
 
         Spacer(Modifier.height(16.dp))
+        if (fill) Spacer(Modifier.weight(0.35f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier

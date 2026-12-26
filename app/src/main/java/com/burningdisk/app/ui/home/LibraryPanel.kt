@@ -147,7 +147,7 @@ private fun sortIcon(s: LibrarySort): ImageVector = when (s) {
 
 /** Same look as a Settings section: dark panel, thin edge, small orange title. */
 @Composable
-private fun Panel(title: String, content: @Composable () -> Unit) {
+internal fun Panel(title: String, content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
