@@ -703,10 +703,24 @@ class GameActivity : ComponentActivity() {
 
     // ------------------------------------------------------------ saving
 
-    private fun resumeFile(): File = File(library.statesDir, "${game.id}.resume.state")
+    /**
+     * The resume point is tied to the exact emulator that made it (name + size of the core
+     * file): a state from an older core, or from the DS core's broken fast mode, loads as a
+     * black screen with sound. When the core changes, old resume points are simply ignored.
+     */
+    private fun resumeFile(): File {
+        val lib = game.system.coreFor(settings.snesCore)
+        val size = runCatching { File(applicationInfo.nativeLibraryDir, lib).length() }.getOrDefault(0L)
+        return File(library.statesDir, "${game.id}.${lib.removeSuffix(".so")}-$size.resume.state")
+    }
+
+    /** DS can't resume from a snapshot reliably with the current core: it boots fresh instead. */
+    private val resumeSupported get() = game.system != GameSystem.NDS
 
     private fun maybeResume() {
-        if (!settings.resumeWhereLeft) return
+        // Clear the old untagged resume point (it may come from a previous core).
+        runCatching { File(library.statesDir, "${game.id}.resume.state").delete() }
+        if (!settings.resumeWhereLeft || !resumeSupported) return
         val file = resumeFile()
         if (!file.exists()) return
         lifecycleScope.launch {
@@ -746,7 +760,7 @@ class GameActivity : ComponentActivity() {
             val bytes = retroView.serializeSRAM()
             if (bytes.isNotEmpty()) library.sramFile(game.id).writeBytes(bytes)
         }
-        if (includeResumeState && settings.resumeWhereLeft) {
+        if (includeResumeState && settings.resumeWhereLeft && resumeSupported) {
             runCatching { resumeFile().writeBytes(retroView.serializeState()) }
         }
     }
