@@ -36,7 +36,7 @@ Read this first in a new chat. It sums up where everything stands.
 
 ## Open decisions and to-dos
 1. **N64 rumble probably doesn't work**: the core's default `mupen64plus-pak1..4` is a memory pak. Options are a rumble pak on all four ports, or on players 2–4 with P1 keeping the memory pak. Waiting on the owner.
-2. Small fix: when a DS game (own process) changes settings in its menu, the home screen should reload settings on return.
+2. Done on `build-b`, not yet tried on a phone: settings and touch layouts changed inside a DS game (own process) are picked up on return, and no longer overwritten by the home process's old copy.
 3. Readable native crash reports (debug symbols) for our own code: optional.
 4. Game Boy link play over Wi-Fi (Gambatte network link): researched, not built.
 5. Play Console: trader status declaration due February 2027. Need 12 opted-in testers for 14 days before production (currently 3).
