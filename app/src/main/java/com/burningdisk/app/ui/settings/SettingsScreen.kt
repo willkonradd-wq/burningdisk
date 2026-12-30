@@ -237,6 +237,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
 
                 Section("Home background") {
+                    Toggle("Tilt cartridges with your phone", "The selected cartridge turns as you tilt or move your phone.", s.tiltCartridges) { v -> set { it.copy(tiltCartridges = v) } }
                     Label("Theme colour")
                     Swatches(s.palette) { p -> set { it.copy(palette = p) } }
                     Choice("Style", BackgroundStyle.entries, s.background, { it.label }) { v ->

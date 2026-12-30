@@ -91,6 +91,8 @@ data class AppSettings(
     val rumble: Boolean = true,
     /** 0..1: how strong presses and rumble feel. */
     val vibrationStrength: Float = 0.8f,
+    /** The selected cartridge on the home screen follows how you tilt the phone. */
+    val tiltCartridges: Boolean = true,
     val autoHidePad: Boolean = true,
     val padSkin: SkinChoice = SkinChoice.AUTO,
     val snesCore: SnesCore = SnesCore.SNES9X,
@@ -142,6 +144,21 @@ class SettingsStore private constructor(private val context: Context) {
         _state.value = next
         Bd.palette = next.palette
         prefs.edit().putString("json", json.encodeToString(AppSettings.serializer(), next)).apply()
+    }
+
+    /**
+     * Picks up settings another process saved: a DS game runs in its own (see DsGameActivity).
+     * Without this, the next change made here would also write our old copy over the game's.
+     * MODE_MULTI_PROCESS is what makes Android re-read the file if it changed on disk; it
+     * does nothing while a write of our own is still on its way there.
+     */
+    @Suppress("DEPRECATION")
+    fun reload() {
+        val fresh = context.getSharedPreferences("settings", Context.MODE_MULTI_PROCESS)
+        val raw = fresh.getString("json", null) ?: return
+        val next = runCatching { json.decodeFromString(AppSettings.serializer(), raw) }.getOrNull() ?: return
+        _state.value = next
+        Bd.palette = next.palette
     }
 
     fun reset() = update {

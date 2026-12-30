@@ -31,11 +31,18 @@ class ControlLayouts private constructor(context: Context) {
     private val file = File(context.filesDir, "controls.json")
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
     private val serializer = MapSerializer(String.serializer(), MapSerializer(String.serializer(), Placement.serializer()))
-    private var all: Map<String, PadLayout> = load()
+    private var all: Map<String, PadLayout> = load() ?: emptyMap()
 
-    private fun load(): Map<String, PadLayout> = runCatching {
+    /** Null if the file can't be read. */
+    private fun load(): Map<String, PadLayout>? = runCatching {
         if (file.exists()) json.decodeFromString(serializer, file.readText()) else emptyMap()
-    }.getOrDefault(emptyMap())
+    }.getOrNull()
+
+    /**
+     * Called before every change: a DS game runs in its own process and may have saved
+     * layouts since we last looked, and [persist] writes the whole file.
+     */
+    private fun refresh() { load()?.let { all = it } }
 
     private fun persist() = file.writeText(json.encodeToString(serializer, all))
 
@@ -52,6 +59,7 @@ class ControlLayouts private constructor(context: Context) {
 
     @Synchronized
     fun saveForGame(game: Game, portrait: Boolean, layout: PadLayout, cast: Boolean = false) {
+        refresh()
         all = all + (gameKey(game.id, portrait, cast) to layout)
         persist()
     }
@@ -59,12 +67,14 @@ class ControlLayouts private constructor(context: Context) {
     /** Saves as the console default, and drops this game's own copy so the new default shows. */
     @Synchronized
     fun saveForSystem(game: Game, portrait: Boolean, layout: PadLayout, cast: Boolean = false) {
+        refresh()
         all = all - gameKey(game.id, portrait, cast) + (systemKey(game.system, portrait, cast) to layout)
         persist()
     }
 
     @Synchronized
     fun forgetGame(gameId: String) {
+        refresh()
         all = all.filterKeys { !it.startsWith("game:$gameId:") }
         persist()
     }

@@ -251,6 +251,7 @@ fun HomeScreen(
                 onImport = { importGames() },
                 onPatch = onPatch,
                 onDiscover = onDiscover,
+                tiltEnabled = settings.tiltCartridges,
             )
         } else Column(
             Modifier

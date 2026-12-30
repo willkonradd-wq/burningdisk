@@ -30,8 +30,9 @@ import com.burningdisk.app.ui.vault.BaseRomScreen
 class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
-        // A DS game runs in its own process and may have updated play time or saves.
+        // A DS game runs in its own process and may have updated play time, saves or settings.
         Library.get(this).reload()
+        SettingsStore.get(this).reload()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

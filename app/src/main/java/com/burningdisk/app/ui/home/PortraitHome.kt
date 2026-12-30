@@ -1,5 +1,7 @@
 package com.burningdisk.app.ui.home
 
+import com.burningdisk.app.ui.components.Tilt
+import com.burningdisk.app.ui.components.rememberDeviceTilt
 import com.burningdisk.app.data.discImportTip
 import com.burningdisk.app.data.supportedSystemsText
 import com.burningdisk.app.data.longLabel
@@ -98,8 +100,10 @@ fun PortraitHome(
     onImport: () -> Unit,
     onPatch: () -> Unit,
     onDiscover: () -> Unit,
+    tiltEnabled: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
+    val deviceTilt = rememberDeviceTilt(tiltEnabled)
     val current = games.getOrNull(pager.currentPage)
 
     BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -149,7 +153,7 @@ fun PortraitHome(
                     }
                 val game = games.getOrNull(page)
                 if (game != null) {
-                    GameCard(game, cardModifier, selected = page == pager.currentPage, tilt = (signed * 38f).coerceIn(-45f, 45f))
+                    GameCard(game, cardModifier, selected = page == pager.currentPage, tilt = (signed * 38f).coerceIn(-45f, 45f), device = { deviceTilt.value })
                 } else {
                     AddCard(cardModifier)
                 }
@@ -184,7 +188,7 @@ fun PortraitHome(
 
 /** The game as a 3D cartridge that turns as you swipe and sways when selected. */
 @Composable
-private fun GameCard(game: Game, modifier: Modifier, selected: Boolean, tilt: Float) {
+private fun GameCard(game: Game, modifier: Modifier, selected: Boolean, tilt: Float, device: () -> Tilt) {
     val spin = rememberCartSpin()
     Box(if (selected) modifier.cartSpin(spin) else modifier) {
         // A soft glow under the selected cartridge.
@@ -197,7 +201,13 @@ private fun GameCard(game: Game, modifier: Modifier, selected: Boolean, tilt: Fl
                     .background(Brush.radialGradient(listOf(Bd.Flame.copy(alpha = 0.45f), Color.Transparent))),
             )
         }
-        CartridgeArt(game, Modifier.fillMaxSize(), tilt = tilt + spin.yaw.value, pitch = spin.pitch.value, idle = selected && !spin.active)
+        // The selected cartridge also follows the phone's tilt (Settings → Home background).
+        val d = if (selected && !spin.active) device() else Tilt()
+        CartridgeArt(
+            game, Modifier.fillMaxSize(),
+            tilt = tilt + spin.yaw.value + d.yaw, pitch = spin.pitch.value + d.pitch,
+            idle = selected && !spin.active && d == Tilt(),
+        )
     }
 }
 
@@ -403,18 +413,42 @@ private fun Stat(label: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun EmptyDetails(hasGames: Boolean, onImport: () -> Unit, onPatch: () -> Unit, onDiscover: () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(if (hasGames) "Add more games" else "Welcome to BurningDisk", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            if (hasGames) "Add more games" else "Welcome to BurningDisk",
+            color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
             "Import your own ROMs, or add a clean base ROM and patch a hack onto it. $supportedSystemsText $discImportTip",
             color = Bd.Muted, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 6, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Import games", Icons.Filled.Add, primary = true, onClick = onImport)
-            PillButton("Patch a hack", Icons.Filled.AutoFixHigh, onClick = onPatch)
-            if (!storeEdition) PillButton("Browse hacks", Icons.Filled.Explore, onClick = onDiscover)
+        Spacer(Modifier.height(16.dp))
+        // Everything visible at once: Import on top, the hack options underneath.
+        WideButton("Import games", Icons.Filled.Add, primary = true, modifier = Modifier.fillMaxWidth(), onClick = onImport)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            WideButton("Patch a hack", Icons.Filled.AutoFixHigh, modifier = Modifier.weight(1f), onClick = onPatch)
+            if (!storeEdition) WideButton("Browse hacks", Icons.Filled.Explore, modifier = Modifier.weight(1f), onClick = onDiscover)
         }
+    }
+}
+
+@Composable
+private fun WideButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, primary: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .background(if (primary) Color.White else Bd.Glass)
+            .padding(vertical = 13.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val c = if (primary) Bd.Ember else Color.White
+        Icon(icon, null, tint = c, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = c, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
